@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="downloads" path="Download/" />
+    <external-path name="external_all" path="." />
+    <cache-path name="shared_incoming" path="shared_incoming/" />
+    <files-path name="app_files" path="." />
+</paths>

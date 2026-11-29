@@ -53,6 +53,7 @@ class LuchSettings {
     required this.deviceName,
     required this.serverOrigin,
     required this.autoAccept,
+    this.autoCopyText = true,
     required this.theme,
     this.customSaveDirectory,
   });
@@ -63,6 +64,7 @@ class LuchSettings {
   final String deviceName;
   final String serverOrigin;
   final bool autoAccept;
+  final bool autoCopyText;
   final AppThemePreference theme;
   final String? customSaveDirectory;
 
@@ -70,6 +72,7 @@ class LuchSettings {
     String? deviceName,
     String? serverOrigin,
     bool? autoAccept,
+    bool? autoCopyText,
     AppThemePreference? theme,
     String? customSaveDirectory,
     bool clearCustomSaveDirectory = false,
@@ -79,6 +82,7 @@ class LuchSettings {
       deviceName: deviceName ?? this.deviceName,
       serverOrigin: serverOrigin ?? this.serverOrigin,
       autoAccept: autoAccept ?? this.autoAccept,
+      autoCopyText: autoCopyText ?? this.autoCopyText,
       theme: theme ?? this.theme,
       customSaveDirectory: clearCustomSaveDirectory
           ? null
@@ -92,6 +96,7 @@ class LuchPreferencesStore {
   static const _keyDeviceName = 'luch.deviceName';
   static const _keyServerOrigin = 'luch.serverOrigin';
   static const _keyAutoAccept = 'luch.autoAccept';
+  static const _keyAutoCopyText = 'luch.autoCopyText';
   static const _keyTheme = 'luch.theme';
   static const _keySaveDir = 'luch.saveDir';
   static const _keyDevices = 'luch.devices';
@@ -110,6 +115,7 @@ class LuchPreferencesStore {
     final serverOrigin =
         prefs.getString(_keyServerOrigin) ?? LuchSettings.defaultServerOrigin;
     final autoAccept = prefs.getBool(_keyAutoAccept) ?? true;
+    final autoCopyText = prefs.getBool(_keyAutoCopyText) ?? true;
     final themeRaw = prefs.getString(_keyTheme) ?? 'dark';
     final theme = switch (themeRaw) {
       'light' => AppThemePreference.light,
@@ -143,6 +149,7 @@ class LuchPreferencesStore {
         deviceName: deviceName,
         serverOrigin: serverOrigin,
         autoAccept: autoAccept,
+        autoCopyText: autoCopyText,
         theme: theme,
         customSaveDirectory: saveDir,
       ),
@@ -156,6 +163,7 @@ class LuchPreferencesStore {
     await prefs.setString(_keyDeviceName, settings.deviceName);
     await prefs.setString(_keyServerOrigin, settings.serverOrigin);
     await prefs.setBool(_keyAutoAccept, settings.autoAccept);
+    await prefs.setBool(_keyAutoCopyText, settings.autoCopyText);
     await prefs.setString(_keyTheme, settings.theme.name);
     if (settings.customSaveDirectory != null &&
         settings.customSaveDirectory!.isNotEmpty) {

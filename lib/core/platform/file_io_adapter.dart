@@ -43,4 +43,9 @@ abstract final class PlatformFileStorage {
     List<dynamic> dropFiles,
   ) =>
       impl.sourcesFromDropFiles(dropFiles);
+
+  static Future<List<OutgoingFileSource>> sourcesFromFilePaths(
+    List<String> paths,
+  ) =>
+      impl.sourcesFromFilePaths(paths);
 }

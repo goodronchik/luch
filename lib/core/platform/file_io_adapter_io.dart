@@ -181,3 +181,28 @@ Future<List<OutgoingFileSource>> sourcesFromDropFiles(
   }
   return out;
 }
+
+Future<List<OutgoingFileSource>> sourcesFromFilePaths(
+  List<String> paths,
+) async {
+  final out = <OutgoingFileSource>[];
+  for (final path in paths) {
+    final f = File(path);
+    if (!await f.exists()) continue;
+    final size = await f.length();
+    final rawName = p.basename(path);
+    // Strip timestamp prefix (`<ms>_<filename>`) added by Android share cache when present.
+    final cleanName = rawName.replaceFirst(RegExp(r'^\d{13}_'), '');
+    final name = cleanName.isNotEmpty ? cleanName : rawName;
+    out.add(
+      _DiskOutgoingFileSource(
+        id: 'share_${DateTime.now().microsecondsSinceEpoch}_${out.length}',
+        name: name,
+        size: size,
+        filePath: path,
+        mimeType: guessMimeType(name),
+      ),
+    );
+  }
+  return out;
+}

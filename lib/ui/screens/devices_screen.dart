@@ -5,8 +5,9 @@ import '../../core/protocol/transfer_models.dart';
 import '../../core/storage/paired_devices_store.dart';
 import '../../state/luch_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/file_visuals.dart';
 
-class DevicesScreen extends StatelessWidget {
+class DevicesScreen extends StatefulWidget {
   const DevicesScreen({
     super.key,
     required this.controller,
@@ -16,11 +17,25 @@ class DevicesScreen extends StatelessWidget {
   final LuchController controller;
   final VoidCallback onJumpToSend;
 
+  @override
+  State<DevicesScreen> createState() => _DevicesScreenState();
+}
+
+class _DevicesScreenState extends State<DevicesScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _historyQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _openHistoryEntry(
     BuildContext context,
     TransferHistoryEntry entry,
   ) async {
-    final err = await controller.openReceivedFile(entry.localPath);
+    final err = await widget.controller.openReceivedFile(entry.localPath);
     if (err != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(err)),
@@ -32,7 +47,19 @@ class DevicesScreen extends StatelessWidget {
     BuildContext context,
     TransferHistoryEntry entry,
   ) async {
-    final err = await controller.openReceivedFolder(entry.localPath);
+    final err = await widget.controller.openReceivedFolder(entry.localPath);
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err)),
+      );
+    }
+  }
+
+  Future<void> _shareHistoryEntry(
+    BuildContext context,
+    TransferHistoryEntry entry,
+  ) async {
+    final err = await widget.controller.shareReceivedFile(entry.localPath);
     if (err != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(err)),
@@ -42,11 +69,19 @@ class DevicesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller;
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final devices = c.devices;
     final history = c.history;
+    final q = _historyQuery.trim().toLowerCase();
+    final filteredHistory = q.isEmpty
+        ? history
+        : history
+            .where((h) =>
+                h.fileName.toLowerCase().contains(q) ||
+                h.peerName.toLowerCase().contains(q))
+            .toList();
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -101,7 +136,7 @@ class DevicesScreen extends StatelessWidget {
                       ),
                       onPressed: () async {
                         await c.startWebRtcPairOnly();
-                        onJumpToSend();
+                        widget.onJumpToSend();
                       },
                       icon: const Icon(Icons.add_link_rounded, size: 18),
                       label: const Text('Сопрячь'),
@@ -142,10 +177,11 @@ class DevicesScreen extends StatelessWidget {
                       ),
                     _PairedDeviceRow(
                       device: devices[i],
+                      isOnline: c.isDeviceOnline(devices[i]),
                       lastSeenText: _formatTime(devices[i].lastSeenMs),
                       onConnect: () {
                         c.connectToPairedDevice(devices[i]);
-                        onJumpToSend();
+                        widget.onJumpToSend();
                       },
                       onForget: () => c.forgetDevice(devices[i].id),
                     ),
@@ -169,7 +205,7 @@ class DevicesScreen extends StatelessWidget {
             trailing: !PlatformInfo.isWeb
                 ? OutlinedButton.icon(
                     onPressed: () async {
-                      final err = await controller
+                      final err = await c
                           .openReceivedFolder(c.saveDirectoryDisplay);
                       if (err != null && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -184,7 +220,43 @@ class DevicesScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
-        Text('История передач', style: Theme.of(context).textTheme.titleSmall),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('История передач',
+                style: Theme.of(context).textTheme.titleSmall),
+            if (history.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _historyQuery = '');
+                  c.clearHistory();
+                },
+                child: const Text('Очистить'),
+              ),
+          ],
+        ),
+        if (history.length >= 3) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _searchController,
+            decoration: InputDecoration(
+              hintText: 'Поиск по имени файла или устройству...',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              isDense: true,
+              suffixIcon: _historyQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _historyQuery = '');
+                      },
+                    )
+                  : null,
+            ),
+            onChanged: (val) => setState(() => _historyQuery = val),
+          ),
+        ],
         const SizedBox(height: 8),
         if (history.isEmpty)
           Card(
@@ -198,21 +270,36 @@ class DevicesScreen extends StatelessWidget {
               ),
             ),
           )
+        else if (filteredHistory.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Center(
+                child: Text(
+                  'По запросу «$_historyQuery» ничего не найдено',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+          )
         else
           Card(
             child: Column(
               children: [
-                for (var i = 0; i < history.length; i++) ...[
+                for (var i = 0; i < filteredHistory.length; i++) ...[
                   if (i > 0)
                     Divider(
                       height: 1,
                       color: isDark ? AppTheme.border : AppTheme.lightBorder,
                     ),
                   _HistoryRow(
-                    entry: history[i],
-                    onTapOpen: () => _openHistoryEntry(context, history[i]),
+                    entry: filteredHistory[i],
+                    onTapOpen: () =>
+                        _openHistoryEntry(context, filteredHistory[i]),
                     onTapOpenFolder: () =>
-                        _openHistoryFolder(context, history[i]),
+                        _openHistoryFolder(context, filteredHistory[i]),
+                    onTapShare: () =>
+                        _shareHistoryEntry(context, filteredHistory[i]),
                   ),
                 ],
               ],
@@ -234,12 +321,14 @@ class DevicesScreen extends StatelessWidget {
 class _PairedDeviceRow extends StatelessWidget {
   const _PairedDeviceRow({
     required this.device,
+    required this.isOnline,
     required this.lastSeenText,
     required this.onConnect,
     required this.onForget,
   });
 
   final PairedDevice device;
+  final bool isOnline;
   final String lastSeenText;
   final VoidCallback onConnect;
   final VoidCallback onForget;
@@ -247,28 +336,59 @@ class _PairedDeviceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final statusColor =
+        isOnline ? AppTheme.success : Theme.of(context).hintColor;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
             CircleAvatar(
-              backgroundColor: cs.primary.withValues(alpha: 0.14),
-              child: Icon(Icons.devices_rounded, color: cs.primary),
+              backgroundColor:
+                  (isOnline ? AppTheme.success : cs.primary).withValues(alpha: 0.14),
+              child: Icon(
+                deviceIconForName(device.name),
+                color: isOnline ? AppTheme.success : cs.primary,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    device.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          device.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isOnline ? 'В сети' : 'Офлайн',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: statusColor,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -303,11 +423,13 @@ class _HistoryRow extends StatelessWidget {
     required this.entry,
     required this.onTapOpen,
     required this.onTapOpenFolder,
+    required this.onTapShare,
   });
 
   final TransferHistoryEntry entry;
   final VoidCallback onTapOpen;
   final VoidCallback onTapOpenFolder;
+  final VoidCallback onTapShare;
 
   @override
   Widget build(BuildContext context) {
@@ -317,6 +439,9 @@ class _HistoryRow extends StatelessWidget {
         entry.success &&
         entry.localPath != null &&
         entry.localPath!.isNotEmpty;
+    final preview = (canOpen && entry.localPath != null)
+        ? PlatformInfo.buildImagePreview(entry.localPath!, size: 40)
+        : null;
     final color = entry.success ? AppTheme.success : AppTheme.danger;
     final timeStr =
         '${entry.timestamp.hour.toString().padLeft(2, '0')}:${entry.timestamp.minute.toString().padLeft(2, '0')}';
@@ -327,13 +452,20 @@ class _HistoryRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           children: [
-            CircleAvatar(
-              backgroundColor: color.withValues(alpha: 0.14),
-              child: Icon(
-                isSent ? Icons.north_east_rounded : Icons.south_west_rounded,
-                color: color,
+            if (preview != null)
+              preview
+            else
+              CircleAvatar(
+                backgroundColor: color.withValues(alpha: 0.14),
+                child: Icon(
+                  entry.localPath != null
+                      ? fileIconForName(entry.fileName)
+                      : (isSent
+                          ? Icons.north_east_rounded
+                          : Icons.south_west_rounded),
+                  color: color,
+                ),
               ),
-            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -365,20 +497,43 @@ class _HistoryRow extends StatelessWidget {
                 Text(timeStr, style: Theme.of(context).textTheme.bodySmall),
                 if (canOpen) ...[
                   const SizedBox(height: 4),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
-                    ),
-                    tooltip: 'Открыть папку с файлом',
-                    onPressed: onTapOpenFolder,
-                    icon: Icon(
-                      Icons.folder_open_rounded,
-                      size: 18,
-                      color: cs.primary,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (PlatformInfo.supportsNativeShareFile) ...[
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          tooltip: 'Поделиться',
+                          onPressed: onTapShare,
+                          icon: Icon(
+                            Icons.share_rounded,
+                            size: 16,
+                            color: cs.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                      ],
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        tooltip: 'Открыть папку с файлом',
+                        onPressed: onTapOpenFolder,
+                        icon: Icon(
+                          Icons.folder_open_rounded,
+                          size: 18,
+                          color: cs.primary,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ],

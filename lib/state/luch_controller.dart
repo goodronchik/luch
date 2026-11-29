@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -87,7 +88,10 @@ class LuchController extends ChangeNotifier {
   String? _notice;
   bool _initialized = false;
   String? _queuedDeepLink;
+  IncomingSharePayload? _queuedShare;
   int _switchToReceiveTick = 0;
+  int _switchToSendTick = 0;
+  final Map<String, bool> _onlinePairs = {};
 
   // Queued files & transfers & history
   final List<OutgoingFileSource> _queuedFiles = [];
@@ -123,6 +127,11 @@ class LuchController extends ChangeNotifier {
   String get presenceStatus => _presenceStatus;
   IncomingCallEvent? get incomingCall => _incomingCall;
   int get switchToReceiveTick => _switchToReceiveTick;
+  int get switchToSendTick => _switchToSendTick;
+  bool isDeviceOnline(PairedDevice device) =>
+      _presenceStatus == 'online' && (_onlinePairs[device.pairId] ?? false);
+  int get onlineDevicesCount =>
+      _devices.where((d) => isDeviceOnline(d)).length;
   TransferManifest? get pendingOffer => _pendingOffer;
   String? get incomingText => _incomingText;
   String? get statusError => _statusError;
@@ -173,11 +182,30 @@ class LuchController extends ChangeNotifier {
       callbacks: PresenceCallbacks(
         onStateChange: (status) {
           _presenceStatus = status;
+          if (status != 'online') {
+            _onlinePairs.clear();
+          }
+          unawaited(
+            PlatformInfo.updateTrayPresence(
+              online: status == 'online',
+              onlineCount: onlineDevicesCount,
+            ),
+          );
           notifyListeners();
         },
         onIncomingCall: _handleIncomingCall,
         onCallResult: _handleCallResult,
         onCallReply: _handleCallReply,
+        onPairStatus: (pairId, online, peers) {
+          _onlinePairs[pairId] = online;
+          unawaited(
+            PlatformInfo.updateTrayPresence(
+              online: _presenceStatus == 'online',
+              onlineCount: onlineDevicesCount,
+            ),
+          );
+          notifyListeners();
+        },
       ),
     );
     _syncPresenceRegistration();
@@ -186,7 +214,10 @@ class LuchController extends ChangeNotifier {
       await refreshLanInterfaces();
     }
 
-    PlatformInfo.listenIncomingDeepLinks(handleIncomingLink);
+    PlatformInfo.listenIncomingDeepLinks(
+      handleIncomingLink,
+      onShare: (share) => unawaited(handleIncomingShare(share)),
+    );
     _initialized = true;
 
     notifyListeners();
@@ -198,6 +229,14 @@ class LuchController extends ChangeNotifier {
     _queuedDeepLink = null;
     if (initialLink != null && initialLink.isNotEmpty) {
       await handleIncomingLink(initialLink);
+    }
+
+    // If launched via OS "Share -> Luch" or PWA Share Target, load into Send tab.
+    final initialShare =
+        _queuedShare ?? await PlatformInfo.consumeInitialIncomingShare();
+    _queuedShare = null;
+    if (initialShare != null && !initialShare.isEmpty) {
+      await handleIncomingShare(initialShare);
     }
   }
 
@@ -214,12 +253,39 @@ class LuchController extends ChangeNotifier {
     await connectWithInput(trimmed);
   }
 
+  /// Handles files/text shared from OS Share Sheet or PWA share_target.
+  Future<void> handleIncomingShare(IncomingSharePayload share) async {
+    if (share.isEmpty) return;
+    if (!_initialized) {
+      _queuedShare = share;
+      return;
+    }
+    if (_phase == WebRtcPhase.done || _phase == WebRtcPhase.error) {
+      await resetWebRtcSession();
+    }
+    if (share.paths.isNotEmpty) {
+      final sources = await PlatformFileStorage.sourcesFromFilePaths(share.paths);
+      if (sources.isNotEmpty) {
+        _sendMode = SendContentMode.files;
+        _queuedFiles.addAll(sources);
+        _notice = 'Добавлено из «Поделиться»: ${sources.length} файл.';
+      }
+    } else if (share.text != null && share.text!.trim().isNotEmpty) {
+      _sendMode = SendContentMode.text;
+      _draftText = share.text!.trim();
+      _notice = 'Текст готов к отправке';
+    }
+    _switchToSendTick++;
+    notifyListeners();
+  }
+
   // --- Settings & Paired Devices ---
 
   Future<void> updateSettings({
     String? deviceName,
     String? serverOrigin,
     bool? autoAccept,
+    bool? autoCopyText,
     AppThemePreference? theme,
     String? customSaveDirectory,
     bool clearCustomSaveDirectory = false,
@@ -237,6 +303,7 @@ class LuchController extends ChangeNotifier {
       deviceName: nextName,
       serverOrigin: nextOrigin,
       autoAccept: autoAccept,
+      autoCopyText: autoCopyText,
       theme: theme,
       customSaveDirectory: customSaveDirectory,
       clearCustomSaveDirectory: clearCustomSaveDirectory,
@@ -440,7 +507,21 @@ class LuchController extends ChangeNotifier {
     await _startHostRoom();
   }
 
+  void _clearFinishedSendProgress() {
+    _transfers.removeWhere(
+      (_, item) =>
+          item.direction == TransferDirection.sent &&
+          item.status != TransferStatus.transferring,
+    );
+  }
+
+  void clearHistory() {
+    _history.clear();
+    notifyListeners();
+  }
+
   Future<void> _startHostRoom() async {
+    _clearFinishedSendProgress();
     await resetWebRtcSession();
     _statusError = null;
     _notice = null;
@@ -654,6 +735,19 @@ class LuchController extends ChangeNotifier {
             _notice = 'Передача отменена';
           } else {
             _phase = WebRtcPhase.done;
+            final receivedOk = results
+                .where((r) =>
+                    r.direction == TransferDirection.received && r.success)
+                .toList();
+            if (receivedOk.isNotEmpty) {
+              final title = receivedOk.length == 1
+                  ? 'Файл получен от $verifiedPeerName'
+                  : 'Получено файлов: ${receivedOk.length}';
+              final body = receivedOk.length == 1
+                  ? receivedOk.first.fileName
+                  : receivedOk.map((r) => r.fileName).take(3).join(', ');
+              unawaited(PlatformInfo.showNotification(title: title, body: body));
+            }
           }
           notifyListeners();
         },
@@ -669,6 +763,18 @@ class LuchController extends ChangeNotifier {
               peerName: verifiedPeerName,
               timestamp: DateTime.now(),
               success: true,
+            ),
+          );
+          if (_settings.autoCopyText) {
+            unawaited(
+              Clipboard.setData(ClipboardData(text: text)).catchError((_) {}),
+            );
+            _notice = 'Текст получен и скопирован в буфер обмена';
+          }
+          unawaited(
+            PlatformInfo.showNotification(
+              title: 'Текст от $verifiedPeerName',
+              body: text.trim().replaceAll('\n', ' '),
             ),
           );
           _phase = WebRtcPhase.done;
@@ -837,6 +943,7 @@ class LuchController extends ChangeNotifier {
       return;
     }
 
+    _clearFinishedSendProgress();
     await resetWebRtcSession();
     _statusError = null;
     _notice = 'Вызываем «${device.name}»...';
@@ -903,6 +1010,15 @@ class LuchController extends ChangeNotifier {
         ? filePath
         : saveDirectoryDisplay;
     return PlatformInfo.openFileFolder(target);
+  }
+
+  Future<String?> shareReceivedFile(String? path) async {
+    if (path == null || path.isEmpty) {
+      return 'Файл недоступен для отправки';
+    }
+    final ok = await PlatformInfo.shareFile(path);
+    if (ok) return null;
+    return 'Поделиться файлом на этой платформе недоступно';
   }
 
   Future<void> acceptIncomingCall() async {

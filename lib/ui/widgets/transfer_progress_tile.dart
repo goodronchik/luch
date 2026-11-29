@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/platform_info.dart';
 import '../../core/protocol/transfer_models.dart';
 import '../theme/app_theme.dart';
+import 'file_visuals.dart';
 
 class TransferProgressTile extends StatelessWidget {
   const TransferProgressTile({
@@ -9,11 +11,13 @@ class TransferProgressTile extends StatelessWidget {
     required this.progress,
     this.onTapOpen,
     this.onTapOpenFolder,
+    this.onTapShare,
   });
 
   final TransferProgress progress;
   final VoidCallback? onTapOpen;
   final VoidCallback? onTapOpenFolder;
+  final VoidCallback? onTapShare;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +28,9 @@ class TransferProgressTile extends StatelessWidget {
         progress.status == TransferStatus.completed &&
         progress.savedPath != null &&
         onTapOpen != null;
+    final preview = (canOpen && progress.savedPath != null)
+        ? PlatformInfo.buildImagePreview(progress.savedPath!, size: 40)
+        : null;
     final statusColor = switch (progress.status) {
       TransferStatus.completed => AppTheme.success,
       TransferStatus.failed => AppTheme.danger,
@@ -50,12 +57,23 @@ class TransferProgressTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(
-                    isSend ? Icons.upload_rounded : Icons.download_rounded,
-                    size: 18,
-                    color: statusColor,
-                  ),
-                  const SizedBox(width: 8),
+                  if (preview != null)
+                    preview
+                  else
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        fileIconForName(progress.fileName),
+                        size: 18,
+                        color: statusColor,
+                      ),
+                    ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       progress.fileName,
@@ -69,9 +87,32 @@ class TransferProgressTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  if (canOpen)
+                  if (canOpen) ...[
+                    if (PlatformInfo.supportsNativeShareFile &&
+                        onTapShare != null) ...[
+                      Material(
+                        color: cs.primary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: onTapShare,
+                          child: Tooltip(
+                            message: 'Поделиться',
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.share_rounded,
+                                size: 16,
+                                color: cs.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     Material(
-                      color: cs.primary.withValues(alpha: 0.12),
+                      color: cs.primary.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(10),
@@ -102,8 +143,8 @@ class TransferProgressTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                    )
-                  else
+                    ),
+                  ] else
                     Text(
                       _statusText(),
                       style: TextStyle(
@@ -164,9 +205,15 @@ class TransferProgressTile extends StatelessWidget {
       case TransferStatus.pending:
         return 'Ожидание';
       case TransferStatus.transferring:
-        return progress.speedBytesPerSec > 0
-            ? formatSpeed(progress.speedBytesPerSec)
-            : '${(progress.fraction * 100).round()}%';
+        if (progress.speedBytesPerSec <= 0) {
+          return '${(progress.fraction * 100).round()}%';
+        }
+        final eta = formatEta(
+          progress.totalBytes - progress.bytesTransferred,
+          progress.speedBytesPerSec,
+        );
+        final speed = formatSpeed(progress.speedBytesPerSec);
+        return eta != null ? '$speed • $eta' : speed;
       case TransferStatus.completed:
         return 'Готово';
       case TransferStatus.failed:

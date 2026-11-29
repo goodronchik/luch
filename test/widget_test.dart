@@ -5,6 +5,7 @@ import 'package:luch/main.dart';
 import 'package:luch/state/luch_controller.dart';
 import 'package:luch/ui/screens/home_screen.dart';
 import 'package:luch/ui/screens/settings_screen.dart';
+import 'package:luch/ui/widgets/file_visuals.dart';
 import 'package:luch/ui/widgets/transfer_progress_tile.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -99,5 +100,31 @@ void main() {
     await tester.tap(find.text('photo.jpg'));
     await tester.pump();
     expect(openedFile, isTrue);
+  });
+
+  testWidgets('Incoming text share switches to Send tab and populates draft',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = LuchController();
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(controller: controller)));
+    await tester.runAsync(() async {
+      await controller.initialize();
+      await controller.handleIncomingLink('https://main.lolkas.ru/luch/#p=invalid');
+    });
+    await tester.pump();
+
+    await tester.runAsync(() async {
+      await controller.handleIncomingShare(
+        const IncomingSharePayload(text: 'https://example.com/shared'),
+      );
+    });
+    await tester.pump();
+
+    expect(find.text('Отправить по QR'), findsOneWidget);
+    expect(controller.draftText, 'https://example.com/shared');
+    expect(deviceIconForName('Pixel (Android)'), Icons.smartphone_rounded);
+    expect(fileIconForName('app-release.apk'), Icons.apps_rounded);
+    expect(formatEta(10 * 1024 * 1024, 1024 * 1024), '~10 сек');
+    controller.dispose();
   });
 }

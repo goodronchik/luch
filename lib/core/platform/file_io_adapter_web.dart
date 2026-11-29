@@ -29,6 +29,9 @@ void _triggerBrowserDownload(Uint8List bytes, String name, String mimeType) {
   );
 }
 
+Uint8List? getCachedWebFileBytes(String tokenPath) =>
+    _webReceivedCache[tokenPath]?.bytes;
+
 bool reopenCachedWebFile(String tokenPath) {
   final cached = _webReceivedCache[tokenPath];
   if (cached == null) return false;
@@ -150,3 +153,8 @@ Future<List<OutgoingFileSource>> sourcesFromDropFiles(
   }
   return out;
 }
+
+Future<List<OutgoingFileSource>> sourcesFromFilePaths(
+  List<String> paths,
+) async =>
+    const [];

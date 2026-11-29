@@ -23,12 +23,18 @@ class PresenceCallbacks {
     this.onIncomingCall,
     this.onCallResult,
     this.onCallReply,
+    this.onPairStatus,
   });
 
   final void Function(String status)? onStateChange; // offline, connecting, online
   final void Function(IncomingCallEvent event)? onIncomingCall;
   final void Function(String callId, int delivered)? onCallResult;
   final void Function(String callId, bool accepted, String? reason)? onCallReply;
+  final void Function(
+    String pairId,
+    bool online,
+    List<({String deviceId, String device})> peers,
+  )? onPairStatus;
 }
 
 /// Persistent presence WebSocket for 1-tap connect between paired devices.
@@ -205,6 +211,23 @@ class PresenceClient {
             accepted,
             reason is String ? reason : null,
           );
+        }
+      case 'pair-status':
+        final pairId = decoded['pairId'];
+        final online = decoded['online'];
+        final rawPeers = decoded['peers'];
+        if (pairId is String && online is bool) {
+          final parsedPeers = <({String deviceId, String device})>[];
+          if (rawPeers is List) {
+            for (final item in rawPeers) {
+              if (item is Map<String, dynamic>) {
+                final id = item['deviceId'] as String? ?? '';
+                final dev = item['device'] as String? ?? 'Устройство';
+                parsedPeers.add((deviceId: id, device: dev));
+              }
+            }
+          }
+          callbacks.onPairStatus?.call(pairId, online, parsedPeers);
         }
     }
   }

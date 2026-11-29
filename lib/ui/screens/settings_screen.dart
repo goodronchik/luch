@@ -132,6 +132,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onChanged: (val) => c.updateSettings(autoAccept: val),
               ),
               const Divider(height: 1),
+              SwitchListTile(
+                title: const Text('Автокопировать входящий текст'),
+                subtitle: const Text(
+                  'Сразу помещать полученный текст или ссылку в буфер обмена',
+                ),
+                value: s.autoCopyText,
+                onChanged: (val) => c.updateSettings(autoCopyText: val),
+              ),
+              const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.folder_outlined),
                 title: const Text('Папка сохранения'),

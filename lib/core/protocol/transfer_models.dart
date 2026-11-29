@@ -26,6 +26,19 @@ enum TransferDirection {
   received,
 }
 
+/// Incoming files or text received from OS Share Sheet / Web Share Target.
+class IncomingSharePayload {
+  const IncomingSharePayload({
+    this.text,
+    this.paths = const [],
+  });
+
+  final String? text;
+  final List<String> paths;
+
+  bool get isEmpty => (text == null || text!.trim().isEmpty) && paths.isEmpty;
+}
+
 /// Metadata describing a file offered in a session.
 class SharedFileItem {
   const SharedFileItem({

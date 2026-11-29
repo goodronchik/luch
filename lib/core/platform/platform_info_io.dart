@@ -1,12 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import '../protocol/transfer_models.dart';
 
 abstract final class PlatformInfo {
   static const MethodChannel _deepLinkChannel =
       MethodChannel('app.luch.luch/deep_link');
+
   static String platformLabel() {
     if (Platform.isAndroid) return 'Android';
     if (Platform.isIOS) return 'iOS';
@@ -35,6 +39,9 @@ abstract final class PlatformInfo {
 
   static bool get supportsLocalLanServer => true;
 
+  static bool get supportsNativeShareFile =>
+      Platform.isAndroid || Platform.isMacOS;
+
   static String? consumeInitialPairSecret() => null;
 
   static Future<String?> consumeInitialDeepLink() async {
@@ -47,16 +54,113 @@ abstract final class PlatformInfo {
     }
   }
 
-  static void listenIncomingDeepLinks(void Function(String link) onLink) {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+  static Future<IncomingSharePayload?> consumeInitialIncomingShare() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final raw = await _deepLinkChannel
+          .invokeMapMethod<String, dynamic>('getInitialShare');
+      return _parseShareMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void listenIncomingDeepLinks(
+    void Function(String link) onLink, {
+    void Function(IncomingSharePayload share)? onShare,
+  }) {
+    if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) return;
     _deepLinkChannel.setMethodCallHandler((call) async {
       if (call.method == 'onLink') {
         final raw = call.arguments;
         if (raw is String && raw.trim().isNotEmpty) {
           onLink(raw.trim());
         }
+      } else if (call.method == 'onShare' && onShare != null) {
+        final args = call.arguments;
+        if (args is Map) {
+          final parsed = _parseShareMap(Map<String, dynamic>.from(args));
+          if (parsed != null && !parsed.isEmpty) {
+            onShare(parsed);
+          }
+        }
       }
     });
+  }
+
+  static IncomingSharePayload? _parseShareMap(Map<String, dynamic>? raw) {
+    if (raw == null) return null;
+    final text = raw['text'] as String?;
+    final rawPaths = raw['paths'];
+    final paths = <String>[];
+    if (rawPaths is List) {
+      for (final item in rawPaths) {
+        if (item is String && item.isNotEmpty) paths.add(item);
+      }
+    }
+    final payload = IncomingSharePayload(text: text, paths: paths);
+    return payload.isEmpty ? null : payload;
+  }
+
+  static Future<bool> shareFile(String path) async {
+    if (!supportsNativeShareFile || path.isEmpty) return false;
+    try {
+      final ok = await _deepLinkChannel
+          .invokeMethod<bool>('shareFile', {'path': path});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> showNotification({
+    required String title,
+    required String body,
+  }) async {
+    if (!Platform.isAndroid && !Platform.isMacOS) return;
+    try {
+      await _deepLinkChannel.invokeMethod<bool>('notify', {
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> updateTrayPresence({
+    required bool online,
+    required int onlineCount,
+  }) async {
+    if (!Platform.isMacOS) return;
+    try {
+      await _deepLinkChannel.invokeMethod<bool>('updatePresence', {
+        'online': online,
+        'onlineCount': onlineCount,
+      });
+    } catch (_) {}
+  }
+
+  static Widget? buildImagePreview(String path, {double size = 44}) {
+    if (path.isEmpty) return null;
+    final lower = path.toLowerCase();
+    final isImg = lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif');
+    if (!isImg) return null;
+    final file = File(path);
+    if (!file.existsSync()) return null;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.file(
+        file,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: (size * 3).round(),
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      ),
+    );
   }
 
   static Future<bool> openFolder(String path) async {

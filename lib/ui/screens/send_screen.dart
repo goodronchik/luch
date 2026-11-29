@@ -1,13 +1,16 @@
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform/file_io_adapter.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/protocol/transfer_models.dart';
+import '../../core/storage/paired_devices_store.dart';
 import '../../core/webrtc/transfer_protocol.dart';
 import '../../state/luch_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/file_visuals.dart';
 import '../widgets/qr_session_card.dart';
 import '../widgets/transfer_progress_tile.dart';
 
@@ -41,6 +44,24 @@ class _SendScreenState extends State<SendScreen> {
     }
   }
 
+  Future<void> _pasteFromClipboard({required bool sendImmediately}) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Буфер обмена пуст')),
+        );
+      }
+      return;
+    }
+    _textController.text = text;
+    widget.controller.setDraftText(text);
+    if (sendImmediately) {
+      await widget.controller.startWebRtcSendText();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -52,8 +73,8 @@ class _SendScreenState extends State<SendScreen> {
         .where((t) => t.direction == TransferDirection.sent)
         .toList();
 
-    if (_textController.text != c.draftText && c.draftText.isEmpty) {
-      _textController.clear();
+    if (_textController.text != c.draftText) {
+      _textController.text = c.draftText;
     }
 
     return ListView(
@@ -240,15 +261,45 @@ class _SendScreenState extends State<SendScreen> {
                       onChanged: c.setDraftText,
                     ),
                     const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      onPressed: c.startWebRtcSendText,
-                      icon: const Icon(Icons.qr_code_rounded),
-                      label: const Text('Отправить текст по QR'),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: c.startWebRtcSendText,
+                          icon: const Icon(Icons.qr_code_rounded),
+                          label: const Text('Отправить по QR'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () =>
+                              _pasteFromClipboard(sendImmediately: true),
+                          icon: const Icon(Icons.content_paste_go_rounded),
+                          label: const Text('Вставить и отправить'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              _pasteFromClipboard(sendImmediately: false),
+                          icon: const Icon(Icons.content_paste_rounded),
+                          label: const Text('Вставить'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
             ),
+          if (c.devices.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _QuickSendDevicesBar(
+              devices: c.devices,
+              isOnline: c.isDeviceOnline,
+              hasPayload: (c.sendMode == SendContentMode.files &&
+                      files.isNotEmpty) ||
+                  (c.sendMode == SendContentMode.text &&
+                      c.draftText.trim().isNotEmpty),
+              onTapDevice: c.connectToPairedDevice,
+            ),
+          ],
         ],
         if (c.isLanSending && c.activeLanQrUrl != null) ...[
           const SizedBox(height: 16),
@@ -297,7 +348,7 @@ class _SendScreenState extends State<SendScreen> {
                       color: isDark ? AppTheme.border : AppTheme.lightBorder,
                     ),
                   ListTile(
-                    leading: Icon(Icons.insert_drive_file_outlined,
+                    leading: Icon(fileIconForName(files[i].name),
                         color: cs.primary),
                     title: Text(
                       files[i].name,
@@ -486,6 +537,134 @@ class _StatusBanner extends StatelessWidget {
             onPressed: onDismiss,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickSendDevicesBar extends StatelessWidget {
+  const _QuickSendDevicesBar({
+    required this.devices,
+    required this.isOnline,
+    required this.hasPayload,
+    required this.onTapDevice,
+  });
+
+  final List<PairedDevice> devices;
+  final bool Function(PairedDevice device) isOnline;
+  final bool hasPayload;
+  final ValueChanged<PairedDevice> onTapDevice;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.bolt_rounded, size: 18, color: cs.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    hasPayload
+                        ? 'Отправить сразу на устройство'
+                        : 'Быстрое подключение к своим устройствам',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final device in devices)
+                  _QuickDeviceChip(
+                    device: device,
+                    online: isOnline(device),
+                    isDark: isDark,
+                    onTap: () => onTapDevice(device),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickDeviceChip extends StatelessWidget {
+  const _QuickDeviceChip({
+    required this.device,
+    required this.online,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final PairedDevice device;
+  final bool online;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: isDark ? AppTheme.surfaceAlt : AppTheme.lightSurfaceAlt,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: online
+                  ? AppTheme.success.withValues(alpha: 0.55)
+                  : (isDark ? AppTheme.border : AppTheme.lightBorder),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                deviceIconForName(device.name),
+                size: 18,
+                color: online ? cs.primary : Theme.of(context).hintColor,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  device.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color:
+                      online ? AppTheme.success : Theme.of(context).hintColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -20,13 +20,17 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
   late int _lastReceiveTick;
+  late int _lastSendTick;
 
   @override
   void initState() {
     super.initState();
     _lastReceiveTick = widget.controller.switchToReceiveTick;
+    _lastSendTick = widget.controller.switchToSendTick;
     if (_lastReceiveTick > 0) {
       _tabIndex = 1;
+    } else if (_lastSendTick > 0) {
+      _tabIndex = 0;
     }
     widget.controller.addListener(_onControllerChanged);
   }
@@ -38,11 +42,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onControllerChanged() {
-    final tick = widget.controller.switchToReceiveTick;
-    if (tick != _lastReceiveTick) {
-      _lastReceiveTick = tick;
+    final receiveTick = widget.controller.switchToReceiveTick;
+    final sendTick = widget.controller.switchToSendTick;
+    if (receiveTick != _lastReceiveTick) {
+      _lastReceiveTick = receiveTick;
       if (mounted && _tabIndex != 1) {
         setState(() => _tabIndex = 1);
+      }
+      return;
+    }
+    if (sendTick != _lastSendTick) {
+      _lastSendTick = sendTick;
+      if (mounted && _tabIndex != 0) {
+        setState(() => _tabIndex = 0);
       }
     }
   }
@@ -112,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: _PresencePill(
                   online: c.presenceStatus == 'online' ||
                       c.signalingStatus == 'online',
+                  onlineDevicesCount: c.onlineDevicesCount,
                 ),
               ),
             ],
@@ -219,13 +232,20 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _PresencePill extends StatelessWidget {
-  const _PresencePill({required this.online});
+  const _PresencePill({
+    required this.online,
+    this.onlineDevicesCount = 0,
+  });
 
   final bool online;
+  final int onlineDevicesCount;
 
   @override
   Widget build(BuildContext context) {
     final color = online ? AppTheme.success : Theme.of(context).hintColor;
+    final label = !online
+        ? 'Готов'
+        : (onlineDevicesCount > 0 ? 'В сети • $onlineDevicesCount' : 'В сети');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -242,7 +262,7 @@ class _PresencePill extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            online ? 'В сети' : 'Готов',
+            label,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,

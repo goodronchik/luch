@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.0.4';
-const String luchSemver = '0.0.4';
-const int luchAppBuildNumber = 4;
+const String luchAppVersion = '0.1.0';
+const String luchSemver = '0.1.0';
+const int luchAppBuildNumber = 5;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -24,6 +24,18 @@ class LuchReleaseNote {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.1.0',
+    buildNumber: 5,
+    date: '30.11.2026',
+    changes: [
+      'Быстрая отправка в 1 касание: панель сопряжённых устройств прямо на вкладке «Отправить» с живым статусом «В сети / Офлайн» и иконками по типу устройства.',
+      'Системное меню «Поделиться в Луч» на Android (файлы и текст из галереи/Telegram) и в Web PWA + кнопка «Поделиться» на принятых файлах.',
+      'Быстрый буфер обмена: кнопка «Вставить и отправить» на экране отправки и автокопирование входящего текста в буфер обмена.',
+      'Обновлённый интерфейс под новую иконку: графитовая палитра, иконки по типу файлов, скорость и оставшееся время (ETA), миниатюры принятых фото, поиск в истории и очистка старых карточек при новой отправке.',
+      'Меню-бар macOS с фоновым приёмом при закрытии окна и системные уведомления на macOS и Android.',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.0.4',
     buildNumber: 4,

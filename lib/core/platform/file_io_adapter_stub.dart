@@ -21,3 +21,8 @@ Future<List<OutgoingFileSource>> sourcesFromDropFiles(
   List<dynamic> dropFiles,
 ) async =>
     const [];
+
+Future<List<OutgoingFileSource>> sourcesFromFilePaths(
+  List<String> paths,
+) async =>
+    const [];
