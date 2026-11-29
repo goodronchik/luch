@@ -1,5 +1,5 @@
-/* Луч — Service Worker для установки PWA и офлайн-оболочки. */
-const VERSION = 'luch-pwa-v0.0.4';
+/* Луч — Service Worker для установки PWA и своевременного обновления веб-сборки. */
+const VERSION = 'luch-pwa-v0.0.4-r2';
 const BASE = new URL('./', self.registration.scope).pathname;
 const SHELL = [
   BASE,
@@ -10,6 +10,21 @@ const SHELL = [
   `${BASE}icons/Icon-maskable-512.png`,
   `${BASE}icons/apple-touch-icon.png`,
 ];
+
+function isAppShellOrCode(request, pathname) {
+  return (
+    request.mode === 'navigate' ||
+    pathname === BASE ||
+    pathname.endsWith('.html') ||
+    pathname.endsWith('/flutter_bootstrap.js') ||
+    pathname.endsWith('/flutter.js') ||
+    pathname.endsWith('/main.dart.js') ||
+    pathname.endsWith('/main.dart.mjs') ||
+    pathname.endsWith('/main.dart.wasm') ||
+    pathname.endsWith('/manifest.json') ||
+    pathname.endsWith('.json')
+  );
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -46,13 +61,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (
-    request.mode === 'navigate' ||
-    url.pathname.endsWith('/flutter_bootstrap.js') ||
-    url.pathname.endsWith('/version.json')
-  ) {
+  // Always prefer network (bypassing browser HTTP cache) for unhashed Flutter app shell & bundles.
+  if (isAppShellOrCode(request, url.pathname)) {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-cache' }))
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
