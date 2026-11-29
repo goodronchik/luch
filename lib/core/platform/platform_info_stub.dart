@@ -10,4 +10,6 @@ abstract final class PlatformInfo {
   static void listenIncomingDeepLinks(void Function(String link) onLink) {}
   static Future<bool> openFolder(String path) async => false;
   static Future<String?> openFile(String path) async => 'Не поддерживается';
+  static Future<String?> openFileFolder(String path) async =>
+      'Не поддерживается';
 }

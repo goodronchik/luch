@@ -76,4 +76,51 @@ abstract final class PlatformInfo {
         ? result.message
         : 'Не удалось открыть файл';
   }
+
+  /// Opens the directory containing [path] (a downloaded file path or directory path).
+  static Future<String?> openFileFolder(String path) async {
+    if (path.isEmpty) return 'Папка не указана';
+    final entityType = await FileSystemEntity.type(path);
+    final dirPath = entityType == FileSystemEntityType.directory
+        ? path
+        : File(path).parent.path;
+
+    if (Platform.isMacOS) {
+      final args = entityType == FileSystemEntityType.file
+          ? ['-R', path]
+          : [dirPath];
+      final res = await Process.run('open', args);
+      if (res.exitCode == 0) return null;
+      return 'Не удалось открыть Finder: $dirPath';
+    }
+
+    if (Platform.isWindows) {
+      if (entityType == FileSystemEntityType.file) {
+        await Process.run('explorer', ['/select,', path]);
+        return null;
+      }
+      final ok = await launchUrl(Uri.directory(dirPath));
+      return ok ? null : 'Папка: $dirPath';
+    }
+
+    if (Platform.isLinux) {
+      final ok = await launchUrl(Uri.directory(dirPath));
+      return ok ? null : 'Папка: $dirPath';
+    }
+
+    if (Platform.isAndroid) {
+      try {
+        final opened =
+            await _deepLinkChannel.invokeMethod<bool>('openFolder') ?? false;
+        if (opened) return null;
+      } catch (_) {}
+      return 'Папка сохранения: $dirPath';
+    }
+
+    if (Platform.isIOS) {
+      return 'Файлы сохраняются в «Файлы» → «Луч» ($dirPath)';
+    }
+
+    return 'Папка: $dirPath';
+  }
 }

@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luch/core/app_version.dart';
+import 'package:luch/core/protocol/transfer_models.dart';
 import 'package:luch/main.dart';
 import 'package:luch/state/luch_controller.dart';
 import 'package:luch/ui/screens/home_screen.dart';
 import 'package:luch/ui/screens/settings_screen.dart';
+import 'package:luch/ui/widgets/transfer_progress_tile.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,6 +36,13 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.tap(find.text('О приложении «Луч»'));
+    await tester.pumpAndSettle();
+    expect(find.text('История релизов'), findsOneWidget);
+    expect(find.text('v$luchAppVersion'), findsOneWidget);
+    await tester.tap(find.text('Закрыть'));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('Принять'));
     await tester.pumpAndSettle();
     final qrField = tester.widget<TextField>(find.byType(TextField));
@@ -53,5 +62,42 @@ void main() {
     // Automatically switched to Receive tab.
     expect(find.byType(TextField), findsOneWidget);
     controller.dispose();
+  });
+
+  testWidgets(
+      'TransferProgressTile opens file on row tap and folder on folder button tap',
+      (tester) async {
+    var openedFile = false;
+    var openedFolder = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TransferProgressTile(
+            progress: const TransferProgress(
+              transferId: 't1',
+              fileName: 'photo.jpg',
+              bytesTransferred: 1024,
+              totalBytes: 1024,
+              speedBytesPerSec: 0,
+              direction: TransferDirection.received,
+              status: TransferStatus.completed,
+              savedPath: '/tmp/photo.jpg',
+            ),
+            onTapOpen: () => openedFile = true,
+            onTapOpenFolder: () => openedFolder = true,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byIcon(Icons.folder_open_rounded));
+    await tester.pump();
+    expect(openedFolder, isTrue);
+    expect(openedFile, isFalse);
+
+    await tester.tap(find.text('photo.jpg'));
+    await tester.pump();
+    expect(openedFile, isTrue);
   });
 }

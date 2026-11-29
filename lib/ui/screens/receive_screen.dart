@@ -74,6 +74,15 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
     }
   }
 
+  Future<void> _openReceivedFolder(String? path) async {
+    final err = await widget.controller.openReceivedFolder(path);
+    if (err != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err)),
+      );
+    }
+  }
+
   Future<void> _pickQrImage() async {
     final picked = await FilePicker.pickFile(
       dialogTitle: 'Выберите изображение или скриншот с QR-кодом',
@@ -414,6 +423,9 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
               progress: item,
               onTapOpen: item.savedPath != null
                   ? () => _openReceivedFile(item.savedPath)
+                  : null,
+              onTapOpenFolder: item.savedPath != null
+                  ? () => _openReceivedFolder(item.savedPath)
                   : null,
             ),
         ],

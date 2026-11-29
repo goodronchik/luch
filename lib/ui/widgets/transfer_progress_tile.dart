@@ -8,10 +8,12 @@ class TransferProgressTile extends StatelessWidget {
     super.key,
     required this.progress,
     this.onTapOpen,
+    this.onTapOpenFolder,
   });
 
   final TransferProgress progress;
   final VoidCallback? onTapOpen;
+  final VoidCallback? onTapOpenFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -68,21 +70,38 @@ class TransferProgressTile extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   if (canOpen)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Открыть',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: cs.primary,
+                    Material(
+                      color: cs.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: onTapOpenFolder ?? onTapOpen,
+                        child: Tooltip(
+                          message: 'Открыть папку с файлом',
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.folder_open_rounded,
+                                    size: 16, color: cs.primary),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'Открыть',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: cs.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.open_in_new_rounded,
-                            size: 15, color: cs.primary),
-                      ],
+                      ),
                     )
                   else
                     Text(

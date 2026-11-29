@@ -1,6 +1,8 @@
 package app.luch.luch
 
+import android.app.DownloadManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -30,9 +32,35 @@ class MainActivity : FlutterActivity() {
                     initialLink = null
                     result.success(link)
                 }
+                "openFolder" -> {
+                    result.success(openDownloadsFolder())
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun openDownloadsFolder(): Boolean {
+        val candidates = listOf(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FLuch"),
+                    "vnd.android.document/directory"
+                )
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        for (candidate in candidates) {
+            try {
+                startActivity(candidate)
+                return true
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     override fun onNewIntent(intent: Intent) {

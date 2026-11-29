@@ -244,8 +244,153 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: Text(
               'Версия сборки: $luchAppVersion (build $luchAppBuildNumber)',
             ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _showAboutReleasesDialog(context),
           ),
         ),
+      ],
+    );
+  }
+
+  void _showAboutReleasesDialog(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset(
+                  'assets/images/luch_icon.png',
+                  width: 34,
+                  height: 34,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'О приложении «Луч»',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Версия $luchAppVersion (build $luchAppBuildNumber)',
+                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'История релизов',
+                    style: Theme.of(dialogContext)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < luchReleaseHistory.length; i++) ...[
+                    if (i > 0) const Divider(height: 22),
+                    _ReleaseNoteCard(
+                      note: luchReleaseHistory[i],
+                      isCurrent: i == 0,
+                      accentColor: cs.primary,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ReleaseNoteCard extends StatelessWidget {
+  const _ReleaseNoteCard({
+    required this.note,
+    required this.isCurrent,
+    required this.accentColor,
+  });
+
+  final LuchReleaseNote note;
+  final bool isCurrent;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: (isCurrent ? accentColor : Theme.of(context).hintColor)
+                    .withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'v${note.version}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: isCurrent ? accentColor : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'build ${note.buildNumber} • ${note.date}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final change in note.changes)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('• '),
+                Expanded(
+                  child: Text(
+                    change,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(height: 1.35),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

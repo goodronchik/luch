@@ -75,6 +75,7 @@ class LuchController extends ChangeNotifier {
   String _signalingStatus = 'offline';
   String _presenceStatus = 'offline';
   IncomingCallEvent? _incomingCall;
+  String? _lastAutoAcceptedCallId;
   String? _outgoingCallId;
   Timer? _outgoingCallTimer;
   Timer? _joinRetryTimer;
@@ -774,6 +775,7 @@ class LuchController extends ChangeNotifier {
       _phase = WebRtcPhase.error;
       _statusError = reason;
     } else if (_phase == WebRtcPhase.done) {
+      _phase = WebRtcPhase.idle;
       _notice = 'Второе устройство отключилось';
       _peerName = null;
     } else {
@@ -865,18 +867,23 @@ class LuchController extends ChangeNotifier {
   void _handleIncomingCall(IncomingCallEvent event) {
     PairedDevice? match;
     for (final d in _devices) {
-      if (d.pairId == event.pairId) {
+      if (d.pairId == event.pairId ||
+          (!d.id.startsWith('pair:') && d.id == event.fromDeviceId)) {
         match = d;
         break;
       }
     }
     if (match == null) return;
 
-    final canAutoAccept = _phase == WebRtcPhase.idle ||
-        _phase == WebRtcPhase.done ||
-        _phase == WebRtcPhase.error;
+    if (_lastAutoAcceptedCallId == event.callId) return;
+
+    // Auto-accept any paired device unless a transfer is actively running right now.
+    final canAutoAccept = _phase != WebRtcPhase.transferring;
     if (canAutoAccept) {
+      _lastAutoAcceptedCallId = event.callId;
+      _incomingCall = null;
       _presence?.replyCall(callId: event.callId, accepted: true);
+      notifyListeners();
       unawaited(startWebRtcJoin(match.secret));
       return;
     }
@@ -889,6 +896,13 @@ class LuchController extends ChangeNotifier {
       return 'Файл недоступен для открытия';
     }
     return PlatformInfo.openFile(path);
+  }
+
+  Future<String?> openReceivedFolder(String? filePath) async {
+    final target = (filePath != null && filePath.isNotEmpty)
+        ? filePath
+        : saveDirectoryDisplay;
+    return PlatformInfo.openFileFolder(target);
   }
 
   Future<void> acceptIncomingCall() async {
@@ -979,6 +993,7 @@ class LuchController extends ChangeNotifier {
     _joinRetryTimer?.cancel();
     _outgoingCallTimer?.cancel();
     _outgoingCallId = null;
+    _incomingCall = null;
     _pendingOffer = null;
     _activeSecret = null;
     _activePairUrl = null;

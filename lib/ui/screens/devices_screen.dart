@@ -28,6 +28,18 @@ class DevicesScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _openHistoryFolder(
+    BuildContext context,
+    TransferHistoryEntry entry,
+  ) async {
+    final err = await controller.openReceivedFolder(entry.localPath);
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
@@ -154,20 +166,19 @@ class DevicesScreen extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: PlatformInfo.isDesktopNative
-                ? OutlinedButton(
+            trailing: !PlatformInfo.isWeb
+                ? OutlinedButton.icon(
                     onPressed: () async {
-                      final ok =
-                          await PlatformInfo.openFolder(c.saveDirectoryDisplay);
-                      if (!ok && context.mounted) {
+                      final err = await controller
+                          .openReceivedFolder(c.saveDirectoryDisplay);
+                      if (err != null && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Папка: ${c.saveDirectoryDisplay}'),
-                          ),
+                          SnackBar(content: Text(err)),
                         );
                       }
                     },
-                    child: const Text('Открыть'),
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: const Text('Открыть'),
                   )
                 : null,
           ),
@@ -200,6 +211,8 @@ class DevicesScreen extends StatelessWidget {
                   _HistoryRow(
                     entry: history[i],
                     onTapOpen: () => _openHistoryEntry(context, history[i]),
+                    onTapOpenFolder: () =>
+                        _openHistoryFolder(context, history[i]),
                   ),
                 ],
               ],
@@ -289,10 +302,12 @@ class _HistoryRow extends StatelessWidget {
   const _HistoryRow({
     required this.entry,
     required this.onTapOpen,
+    required this.onTapOpenFolder,
   });
 
   final TransferHistoryEntry entry;
   final VoidCallback onTapOpen;
+  final VoidCallback onTapOpenFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -349,8 +364,22 @@ class _HistoryRow extends StatelessWidget {
               children: [
                 Text(timeStr, style: Theme.of(context).textTheme.bodySmall),
                 if (canOpen) ...[
-                  const SizedBox(height: 2),
-                  Icon(Icons.open_in_new_rounded, size: 15, color: cs.primary),
+                  const SizedBox(height: 4),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    tooltip: 'Открыть папку с файлом',
+                    onPressed: onTapOpenFolder,
+                    icon: Icon(
+                      Icons.folder_open_rounded,
+                      size: 18,
+                      color: cs.primary,
+                    ),
+                  ),
                 ],
               ],
             ),

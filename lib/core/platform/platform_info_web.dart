@@ -47,4 +47,8 @@ abstract final class PlatformInfo {
     if (ok) return null;
     return 'Файл уже сохранён в загрузки браузера';
   }
+
+  static Future<String?> openFileFolder(String path) async {
+    return 'Откройте папку «Загрузки» вашего браузера';
+  }
 }
