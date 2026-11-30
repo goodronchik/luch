@@ -42,12 +42,33 @@ class SignalingClient {
   bool _closedByUs = false;
 
   Future<void> connect() async {
-    final channel = WebSocketChannel.connect(Uri.parse(url));
+    WebSocketChannel? channel;
+    Object? lastError;
+    const timeouts = [Duration(seconds: 7), Duration(seconds: 10)];
+
+    for (final timeout in timeouts) {
+      if (_closedByUs) return;
+      final candidate = WebSocketChannel.connect(Uri.parse(url));
+      try {
+        await candidate.ready.timeout(
+          timeout,
+          onTimeout: () =>
+              throw TimeoutException('Сигнальный сервер не отвечает'),
+        );
+        channel = candidate;
+        break;
+      } catch (e) {
+        lastError = e;
+        try {
+          await candidate.sink.close();
+        } catch (_) {}
+      }
+    }
+
+    if (channel == null) {
+      throw lastError ?? TimeoutException('Сигнальный сервер не отвечает');
+    }
     _channel = channel;
-    await channel.ready.timeout(
-      const Duration(seconds: 15),
-      onTimeout: () => throw TimeoutException('Сигнальный сервер не отвечает'),
-    );
 
     callbacks.onOpen?.call();
 

@@ -43,7 +43,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Android App Links: opens native app directly when scanning QR URL -->
+            <!-- Android App Links: opens native app only for pairing links, not /luch/download* -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -51,7 +51,15 @@
                 <data
                     android:scheme="https"
                     android:host="main.lolkas.ru"
-                    android:pathPrefix="/luch"/>
+                    android:path="/luch"/>
+                <data
+                    android:scheme="https"
+                    android:host="main.lolkas.ru"
+                    android:path="/luch/"/>
+                <data
+                    android:scheme="https"
+                    android:host="main.lolkas.ru"
+                    android:pathPrefix="/luch/p/"/>
             </intent-filter>
             <!-- Custom scheme fallback for local / explicit links -->
             <intent-filter>

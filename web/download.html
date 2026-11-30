@@ -89,7 +89,7 @@
         Мы определили вашу систему и подготовили подходящий установщик.
       </p>
       <div class="actions">
-        <a class="btn-primary" id="primaryBtn" href="./downloads/Luch-Android.apk">Скачать приложение</a>
+        <a class="btn-primary" id="primaryBtn" href="/luch-dl/Luch-Android.apk" download="Luch-Android.apk">Скачать приложение</a>
         <a class="btn-secondary" href="./">Открыть веб-версию (PWA)</a>
       </div>
       <div class="tip" id="osTip">После скачивания запустите файл установщика.</div>
@@ -98,7 +98,7 @@
     <div class="card">
       <h2>Все платформы</h2>
       <div class="grid" id="allGrid">
-        <a class="item" data-os="android" href="./downloads/Luch-Android.apk"><strong>Android (.apk)</strong><span>Прямая установка APK</span></a>
+        <a class="item" data-os="android" href="/luch-dl/Luch-Android.apk" download="Luch-Android.apk"><strong>Android (.apk)</strong><span>Прямая установка APK</span></a>
         <a class="item" data-os="macos" href="./downloads/Luch-macOS.dmg"><strong>macOS (.dmg)</strong><span>Образ с меню-баром</span></a>
         <a class="item" data-os="windows" href="./downloads/Luch-Windows-Setup.exe"><strong>Windows (.exe)</strong><span>Установщик x64 с треем</span></a>
         <a class="item" data-os="linux" href="./downloads/Luch-Linux-amd64.deb"><strong>Linux (.deb)</strong><span>Пакет Debian / Ubuntu</span></a>
@@ -119,7 +119,7 @@
       else if (/Linux|X11/i.test(ua)) os = 'linux';
 
       var meta = {
-        android: { label: 'Скачать для Android (.apk)', url: './downloads/Luch-Android.apk', tip: 'Откройте скачанный Luch-Android.apk из шторки уведомлений и подтвердите установку.' },
+        android: { label: 'Скачать для Android (.apk)', url: '/luch-dl/Luch-Android.apk', tip: 'Откройте скачанный Luch-Android.apk из шторки уведомлений и подтвердите установку.' },
         macos:   { label: 'Скачать для macOS (.dmg)',   url: './downloads/Luch-macOS.dmg',   tip: 'Перетащите «Луч» в папку «Программы». При первом запуске, если macOS покажет предупреждение безопасности: нажмите «Готово» → Системные настройки → Конфиденциальность и безопасность → «Открыть всё равно».' },
         windows: { label: 'Скачать для Windows (.exe)', url: './downloads/Luch-Windows-Setup.exe', tip: 'Запустите Luch-Windows-Setup.exe (если SmartScreen покажет предупреждение: «Подробнее» → «Выполнить в любом случае»).' },
         linux:   { label: 'Скачать для Linux (.deb)',   url: './downloads/Luch-Linux-amd64.deb', tip: 'Установите пакет командой: sudo apt install ./Luch-Linux-amd64.deb' },

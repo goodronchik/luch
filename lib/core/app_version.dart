@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.1.2a';
+const String luchAppVersion = '0.1.2b';
 const String luchSemver = '0.1.2';
-const int luchAppBuildNumber = 8;
+const int luchAppBuildNumber = 9;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -42,6 +42,9 @@ class LuchPlatformDownload {
     var clean = serverOrigin.trim();
     while (clean.endsWith('/')) {
       clean = clean.substring(0, clean.length - 1);
+    }
+    if (osKey == 'android' && clean.endsWith('/luch')) {
+      return '${clean.substring(0, clean.length - 5)}/luch-dl/$filename';
     }
     return '$clean/downloads/$filename';
   }
@@ -98,6 +101,15 @@ LuchPlatformDownload? luchDownloadForOsKey(String osKey) {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.1.2b',
+    buildNumber: 9,
+    date: '30.11.2026',
+    changes: [
+      'Исправлена кнопка «Сопрячь» и подключение к серверу сигналинга: мгновенный переход на экран QR без зависания, автоповтор WebSocket-подключения при сбое и кнопка «Повторить» при ошибке.',
+      'Исправлена установка Android APK с сайта: Android App Links больше не перехватывает /luch/download* как QR-ссылку, добавлен отдельный путь /luch-dl/ и корректный MIME-тип .apk на сервере.',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.1.2a',
     buildNumber: 8,

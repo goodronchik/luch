@@ -718,7 +718,15 @@ class LuchController extends ChangeNotifier {
     _statusError = null;
     _notice = null;
 
-    await loadServerConfig();
+    if (_configFetchedAt == null) {
+      await loadServerConfig().timeout(
+        const Duration(milliseconds: 1200),
+        onTimeout: () {},
+      );
+    } else {
+      unawaited(loadServerConfig());
+    }
+
     final secret = LuchPairing.createPairingSecret();
     final roomId = LuchPairing.roomIdFromSecret(secret);
 
@@ -780,6 +788,18 @@ class LuchController extends ChangeNotifier {
       return true;
     }
 
+    // Ignore installer/download URLs accidentally routed into App Links.
+    final parsedUri = Uri.tryParse(rawInput.trim());
+    if (parsedUri != null &&
+        (parsedUri.scheme == 'http' || parsedUri.scheme == 'https') &&
+        (parsedUri.path.endsWith('.apk') ||
+            parsedUri.path.contains('/downloads/') ||
+            parsedUri.path.contains('/luch-dl/') ||
+            parsedUri.path.endsWith('/download.html'))) {
+      await launchUrl(parsedUri, mode: LaunchMode.externalApplication);
+      return false;
+    }
+
     // 2. Fallback: local Wi-Fi HTTP session URL (`http://192.168.x.x:port/s/...`).
     final lanUri = ParsedSessionUri.tryParse(rawInput);
     if (lanUri != null) {
@@ -803,7 +823,14 @@ class LuchController extends ChangeNotifier {
     _statusError = null;
     _notice = null;
 
-    await loadServerConfig();
+    if (_configFetchedAt == null) {
+      await loadServerConfig().timeout(
+        const Duration(milliseconds: 1200),
+        onTimeout: () {},
+      );
+    } else {
+      unawaited(loadServerConfig());
+    }
     final normalized = LuchPairing.normalizeSecret(secret);
     final roomId = LuchPairing.roomIdFromSecret(normalized);
 
@@ -1294,7 +1321,12 @@ class LuchController extends ChangeNotifier {
   }
 
   Future<void> _hostWithExistingSecret(String secret) async {
-    await loadServerConfig();
+    if (_configFetchedAt == null) {
+      await loadServerConfig().timeout(
+        const Duration(milliseconds: 1200),
+        onTimeout: () {},
+      );
+    }
     final roomId = LuchPairing.roomIdFromSecret(secret);
     final signaling = SignalingClient(
       url: _buildWsUrl(),
@@ -1315,8 +1347,15 @@ class LuchController extends ChangeNotifier {
       ),
     );
     _signaling = signaling;
-    await signaling.connect();
-    signaling.host(roomId, secret, _settings.deviceName);
+    try {
+      await signaling.connect();
+      signaling.host(roomId, secret, _settings.deviceName);
+    } catch (e) {
+      _phase = WebRtcPhase.error;
+      _statusError = 'Не удалось подключиться к серверу сигналинга: $e';
+      _signalingStatus = 'offline';
+      notifyListeners();
+    }
   }
 
   Future<void> resetWebRtcSession() async {

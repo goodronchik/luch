@@ -248,6 +248,12 @@ class _SendScreenState extends State<SendScreen> {
                             icon: const Icon(Icons.content_paste_rounded),
                             label: const Text('Из буфера'),
                           ),
+                        if (files.isEmpty)
+                          OutlinedButton.icon(
+                            onPressed: c.startWebRtcPairOnly,
+                            icon: const Icon(Icons.qr_code_2_rounded),
+                            label: const Text('Сопрячь (QR)'),
+                          ),
                         if (files.isNotEmpty)
                           FilledButton.tonalIcon(
                             onPressed: c.startWebRtcSendFiles,
@@ -362,6 +368,19 @@ class _SendScreenState extends State<SendScreen> {
             message: c.statusError!,
             isError: true,
             onDismiss: c.clearStatusMessages,
+            actionLabel: c.phase == WebRtcPhase.error ? 'Повторить' : null,
+            onAction: c.phase == WebRtcPhase.error
+                ? () {
+                    if (c.sendMode == SendContentMode.text &&
+                        c.draftText.trim().isNotEmpty) {
+                      c.startWebRtcSendText();
+                    } else if (c.queuedFiles.isNotEmpty) {
+                      c.startWebRtcSendFiles();
+                    } else {
+                      c.startWebRtcPairOnly();
+                    }
+                  }
+                : null,
           ),
         ],
         if (c.notice != null) ...[
@@ -555,11 +574,15 @@ class _StatusBanner extends StatelessWidget {
     required this.message,
     required this.isError,
     required this.onDismiss,
+    this.actionLabel,
+    this.onAction,
   });
 
   final String message;
   final bool isError;
   final VoidCallback onDismiss;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -579,6 +602,11 @@ class _StatusBanner extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(child: Text(message)),
+          if (actionLabel != null && onAction != null)
+            TextButton(
+              onPressed: onAction,
+              child: Text(actionLabel!),
+            ),
           IconButton(
             icon: const Icon(Icons.close_rounded, size: 18),
             onPressed: onDismiss,

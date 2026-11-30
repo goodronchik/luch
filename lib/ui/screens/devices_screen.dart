@@ -170,9 +170,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 10),
                       ),
-                      onPressed: () async {
-                        await c.startWebRtcPairOnly();
+                      onPressed: () {
                         widget.onJumpToSend();
+                        c.startWebRtcPairOnly();
                       },
                       icon: const Icon(Icons.add_link_rounded, size: 18),
                       label: const Text('Сопрячь'),
@@ -216,8 +216,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       isOnline: c.isDeviceOnline(devices[i]),
                       lastSeenText: _formatTime(devices[i].lastSeenMs),
                       onConnect: () {
-                        c.connectToPairedDevice(devices[i]);
                         widget.onJumpToSend();
+                        c.connectToPairedDevice(devices[i]);
                       },
                       onRename: () => _promptRenameDevice(context, devices[i]),
                       onForget: () => c.forgetDevice(devices[i].id),
