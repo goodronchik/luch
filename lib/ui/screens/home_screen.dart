@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_version.dart';
+import '../../core/platform/platform_info.dart';
 import '../../state/luch_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/file_visuals.dart';
 import 'devices_screen.dart';
 import 'receive_screen.dart';
 import 'send_screen.dart';
@@ -119,6 +121,23 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             actions: [
+              if (PlatformInfo.isWeb)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TextButton.icon(
+                    onPressed: () => showDownloadsDialog(
+                      context,
+                      serverOrigin: c.settings.serverOrigin,
+                    ),
+                    icon: const Icon(Icons.download_rounded, size: 17),
+                    label: Text(
+                      luchDownloadForOsKey(PlatformInfo.hostOsKey)?.osKey ==
+                              'android'
+                          ? 'APK'
+                          : 'Скачать',
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.only(right: 14),
                 child: _PresencePill(

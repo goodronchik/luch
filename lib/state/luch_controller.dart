@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_version.dart';
@@ -95,8 +96,12 @@ class LuchController extends ChangeNotifier {
   final Map<String, bool> _onlinePairs = {};
   String? _availableUpdateVersion;
   int? _availableUpdateBuild;
+  String? _availableUpdateUrl;
   String? _updateStatusMessage;
   bool _checkingUpdates = false;
+  bool _isDownloadingUpdate = false;
+  double? _updateDownloadProgress;
+  String? _updateDownloadStatus;
 
   // Queued files & transfers & history
   final List<OutgoingFileSource> _queuedFiles = [];
@@ -139,8 +144,12 @@ class LuchController extends ChangeNotifier {
       _devices.where((d) => isDeviceOnline(d)).length;
   String? get availableUpdateVersion => _availableUpdateVersion;
   int? get availableUpdateBuild => _availableUpdateBuild;
+  String? get availableUpdateUrl => _availableUpdateUrl;
   String? get updateStatusMessage => _updateStatusMessage;
   bool get checkingUpdates => _checkingUpdates;
+  bool get isDownloadingUpdate => _isDownloadingUpdate;
+  double? get updateDownloadProgress => _updateDownloadProgress;
+  String? get updateDownloadStatus => _updateDownloadStatus;
   TransferManifest? get pendingOffer => _pendingOffer;
   String? get incomingText => _incomingText;
   String? get statusError => _statusError;
@@ -370,26 +379,52 @@ class LuchController extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      final uri = Uri.parse('${_settings.serverOrigin}/version.json');
-      final res = await http.get(uri).timeout(const Duration(seconds: 6));
-      if (res.statusCode == 200) {
-        final json = jsonDecode(res.body);
-        if (json is Map<String, dynamic>) {
-          final remoteVer = json['version']?.toString() ?? '';
-          final remoteBuild =
-              int.tryParse(json['build_number']?.toString() ?? '');
-          if (remoteBuild != null && remoteBuild > luchAppBuildNumber) {
-            _availableUpdateVersion = remoteVer.isNotEmpty ? remoteVer : null;
-            _availableUpdateBuild = remoteBuild;
-            _updateStatusMessage =
-                'Доступна новая версия $remoteVer (build $remoteBuild)';
-          } else {
-            _availableUpdateVersion = null;
-            _availableUpdateBuild = null;
-            if (!silent) {
-              _updateStatusMessage =
-                  'У вас актуальная версия ($luchAppVersion)';
+      Map<String, dynamic>? manifest;
+      for (final suffix in ['/downloads/latest.json', '/version.json']) {
+        try {
+          final res = await http
+              .get(Uri.parse('${_settings.serverOrigin}$suffix'))
+              .timeout(const Duration(seconds: 6));
+          if (res.statusCode == 200) {
+            final decoded = jsonDecode(res.body);
+            if (decoded is Map<String, dynamic>) {
+              manifest = decoded;
+              break;
             }
+          }
+        } catch (_) {}
+      }
+
+      if (manifest != null) {
+        final remoteVer = manifest['version']?.toString() ?? '';
+        final remoteBuild =
+            int.tryParse(manifest['build_number']?.toString() ?? '');
+        if (remoteBuild != null && remoteBuild > luchAppBuildNumber) {
+          _availableUpdateVersion = remoteVer.isNotEmpty ? remoteVer : null;
+          _availableUpdateBuild = remoteBuild;
+
+          final osKey = PlatformInfo.hostOsKey;
+          String? osUrl;
+          final downloads = manifest['downloads'];
+          if (downloads is Map<String, dynamic>) {
+            final entry = downloads[osKey];
+            if (entry is Map<String, dynamic>) {
+              osUrl = entry['url']?.toString();
+            }
+          }
+          _availableUpdateUrl = (osUrl != null && osUrl.isNotEmpty)
+              ? osUrl
+              : (luchDownloadForOsKey(osKey)?.urlForOrigin(_settings.serverOrigin) ??
+                  '${_settings.serverOrigin}/download.html');
+
+          _updateStatusMessage =
+              'Доступна новая версия $remoteVer (build $remoteBuild)';
+        } else {
+          _availableUpdateVersion = null;
+          _availableUpdateBuild = null;
+          _availableUpdateUrl = null;
+          if (!silent) {
+            _updateStatusMessage = 'У вас актуальная версия ($luchAppVersion)';
           }
         }
       } else if (!silent) {
@@ -403,6 +438,39 @@ class LuchController extends ChangeNotifier {
       _checkingUpdates = false;
       notifyListeners();
     }
+  }
+
+  Future<String?> downloadOrOpenUpdate() async {
+    final osKey = PlatformInfo.hostOsKey;
+    final targetUrl = _availableUpdateUrl ??
+        luchDownloadForOsKey(osKey)?.urlForOrigin(_settings.serverOrigin) ??
+        '${_settings.serverOrigin}/download.html';
+
+    if (osKey == 'android' && !PlatformInfo.isWeb) {
+      if (_isDownloadingUpdate) return null;
+      _isDownloadingUpdate = true;
+      _updateDownloadProgress = 0;
+      _updateDownloadStatus = 'Подготовка загрузки...';
+      notifyListeners();
+      final err = await PlatformInfo.downloadAndInstallAndroidApk(
+        targetUrl,
+        onProgress: (frac, text) {
+          _updateDownloadProgress = frac;
+          _updateDownloadStatus = text;
+          notifyListeners();
+        },
+      );
+      _isDownloadingUpdate = false;
+      _updateDownloadStatus = err;
+      notifyListeners();
+      return err;
+    }
+
+    await launchUrl(
+      Uri.parse(targetUrl),
+      mode: LaunchMode.externalApplication,
+    );
+    return null;
   }
 
   Future<void> forgetDevice(String id) async {

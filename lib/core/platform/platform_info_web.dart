@@ -9,6 +9,22 @@ import 'file_io_adapter_web.dart' as web_io;
 abstract final class PlatformInfo {
   static String platformLabel() => 'Web';
 
+  static String get hostOsKey {
+    final ua = web.window.navigator.userAgent;
+    final maxTouch = web.window.navigator.maxTouchPoints;
+    if (ua.contains('Android')) return 'android';
+    if (ua.contains('iPhone') ||
+        ua.contains('iPad') ||
+        ua.contains('iPod') ||
+        (ua.contains('Macintosh') && maxTouch > 1)) {
+      return 'ios';
+    }
+    if (ua.contains('Mac')) return 'macos';
+    if (ua.contains('Windows')) return 'windows';
+    if (ua.contains('Linux') || ua.contains('X11')) return 'linux';
+    return 'unknown';
+  }
+
   static String defaultDeviceName() {
     final ua = web.window.navigator.userAgent;
     if (ua.contains('Android')) return 'Браузер (Android)';
@@ -131,6 +147,12 @@ abstract final class PlatformInfo {
     if (ok) return null;
     return 'Файл уже сохранён в загрузки браузера';
   }
+
+  static Future<String?> downloadAndInstallAndroidApk(
+    String url, {
+    void Function(double? progress, String statusText)? onProgress,
+  }) async =>
+      null;
 
   static Future<String?> openFileFolder(String path) async {
     return 'Откройте папку «Загрузки» вашего браузера';

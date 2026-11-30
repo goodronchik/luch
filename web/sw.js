@@ -1,5 +1,5 @@
 /* Луч — Service Worker для установки PWA и своевременного обновления веб-сборки. */
-const VERSION = 'luch-pwa-v0.1.1';
+const VERSION = 'luch-pwa-v0.1.2';
 const BASE = new URL('./', self.registration.scope).pathname;
 const SHELL = [
   BASE,
@@ -56,6 +56,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.includes('/signal') ||
     url.pathname.includes('/api/') ||
+    url.pathname.includes('/downloads/') ||
     url.pathname.endsWith('/healthz')
   ) {
     return;

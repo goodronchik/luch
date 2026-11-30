@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090D12">
+  <title>Скачать «Луч» — обмен файлами по QR-коду</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <style>
+    :root {
+      --bg: #090D12;
+      --surface: #10161F;
+      --surface-alt: #161F2B;
+      --border: #223041;
+      --accent: #7CE830;
+      --cyan: #38BDF8;
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 28px 16px 48px;
+    }
+    .wrap { width: 100%; max-width: 720px; }
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 26px;
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+    .brand img { width: 52px; height: 52px; border-radius: 14px; }
+    h1 { margin: 0; font-size: 24px; font-weight: 800; }
+    .ver { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .lead { color: var(--muted); line-height: 1.5; margin: 0 0 20px; font-size: 15px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--accent); color: #071203; text-decoration: none;
+      font-weight: 800; padding: 14px 22px; border-radius: 14px; font-size: 15px;
+    }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--surface-alt); color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); font-weight: 700;
+      padding: 13px 18px; border-radius: 14px; font-size: 14px;
+    }
+    .tip {
+      margin-top: 14px; padding: 12px 14px; border-radius: 12px;
+      background: rgba(124, 232, 48, 0.08); border: 1px solid rgba(124, 232, 48, 0.25);
+      font-size: 13px; color: #D7F8BD; line-height: 1.45;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 20px; padding: 20px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 16px; font-weight: 800; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .item {
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 14px; border-radius: 14px; text-decoration: none; color: var(--text);
+      background: var(--surface-alt); border: 1px solid var(--border);
+    }
+    .item.active { border-color: var(--accent); }
+    .item strong { font-size: 14px; }
+    .item span { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="brand">
+        <img src="icons/Icon-192.png" alt="Луч">
+        <div>
+          <h1>Луч</h1>
+          <div class="ver" id="verLabel">Актуальная сборка</div>
+        </div>
+      </div>
+      <p class="lead">
+        Прямая передача файлов и текста между устройствами по QR-коду без аккаунтов и облака.
+        Мы определили вашу систему и подготовили подходящий установщик.
+      </p>
+      <div class="actions">
+        <a class="btn-primary" id="primaryBtn" href="./downloads/Luch-Android.apk">Скачать приложение</a>
+        <a class="btn-secondary" href="./">Открыть веб-версию (PWA)</a>
+      </div>
+      <div class="tip" id="osTip">После скачивания запустите файл установщика.</div>
+    </div>
+
+    <div class="card">
+      <h2>Все платформы</h2>
+      <div class="grid" id="allGrid">
+        <a class="item" data-os="android" href="./downloads/Luch-Android.apk"><strong>Android (.apk)</strong><span>Прямая установка APK</span></a>
+        <a class="item" data-os="macos" href="./downloads/Luch-macOS.dmg"><strong>macOS (.dmg)</strong><span>Образ с меню-баром</span></a>
+        <a class="item" data-os="windows" href="./downloads/Luch-Windows-Setup.exe"><strong>Windows (.exe)</strong><span>Установщик x64 с треем</span></a>
+        <a class="item" data-os="linux" href="./downloads/Luch-Linux-amd64.deb"><strong>Linux (.deb)</strong><span>Пакет Debian / Ubuntu</span></a>
+        <a class="item" data-os="ios" href="./downloads/Luch-iOS-unsigned.ipa"><strong>iOS (.ipa)</strong><span>Без подписи (AltStore / Sideloadly)</span></a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var isIPad = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+      var os = 'android';
+      if (/Android/i.test(ua)) os = 'android';
+      else if (/iPhone|iPad|iPod/i.test(ua) || isIPad) os = 'ios';
+      else if (/Mac/i.test(ua)) os = 'macos';
+      else if (/Win/i.test(ua)) os = 'windows';
+      else if (/Linux|X11/i.test(ua)) os = 'linux';
+
+      var meta = {
+        android: { label: 'Скачать для Android (.apk)', url: './downloads/Luch-Android.apk', tip: 'Откройте скачанный Luch-Android.apk из шторки уведомлений и подтвердите установку.' },
+        macos:   { label: 'Скачать для macOS (.dmg)',   url: './downloads/Luch-macOS.dmg',   tip: 'Откройте Luch-macOS.dmg и перетащите «Луч» в папку «Программы».' },
+        windows: { label: 'Скачать для Windows (.exe)', url: './downloads/Luch-Windows-Setup.exe', tip: 'Запустите Luch-Windows-Setup.exe — приложение установится и добавит значок в трей.' },
+        linux:   { label: 'Скачать для Linux (.deb)',   url: './downloads/Luch-Linux-amd64.deb', tip: 'Установите пакет командой: sudo apt install ./Luch-Linux-amd64.deb' },
+        ios:     { label: 'Скачать для iOS (.ipa) или открыть PWA', url: './downloads/Luch-iOS-unsigned.ipa', tip: 'На iPhone удобнее открыть веб-версию в Safari → Поделиться → На экран «Домой», либо подписать .ipa через AltStore.' }
+      };
+
+      var info = meta[os] || meta.android;
+      var btn = document.getElementById('primaryBtn');
+      btn.textContent = info.label;
+      btn.href = info.url;
+      document.getElementById('osTip').textContent = info.tip;
+      var active = document.querySelector('.item[data-os="' + os + '"]');
+      if (active) active.classList.add('active');
+
+      fetch('./downloads/latest.json', { cache: 'no-cache' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.version) return;
+          document.getElementById('verLabel').textContent =
+            'Версия ' + data.version + (data.build_number ? ' (build ' + data.build_number + ')' : '');
+          if (data.downloads && data.downloads[os] && data.downloads[os].url) {
+            btn.href = data.downloads[os].url;
+          }
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>

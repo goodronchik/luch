@@ -168,5 +168,10 @@ void main() {
     } finally {
       await tmpDir.delete(recursive: true);
     }
+
+    final macDl = luchDownloadForOsKey('macos');
+    expect(macDl?.urlForOrigin('https://main.lolkas.ru/luch/'),
+        'https://main.lolkas.ru/luch/downloads/Luch-macOS.dmg');
+    expect(luchDownloadForOsKey('android')?.filename, 'Luch-Android.apk');
   });
 }

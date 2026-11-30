@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../protocol/transfer_models.dart';
@@ -10,6 +12,15 @@ import '../protocol/transfer_models.dart';
 abstract final class PlatformInfo {
   static const MethodChannel _deepLinkChannel =
       MethodChannel('app.luch.luch/deep_link');
+
+  static String get hostOsKey {
+    if (Platform.isAndroid) return 'android';
+    if (Platform.isIOS) return 'ios';
+    if (Platform.isMacOS) return 'macos';
+    if (Platform.isWindows) return 'windows';
+    if (Platform.isLinux) return 'linux';
+    return 'unknown';
+  }
 
   static String platformLabel() {
     if (Platform.isAndroid) return 'Android';
@@ -236,6 +247,55 @@ abstract final class PlatformInfo {
     return result.message.isNotEmpty
         ? result.message
         : 'Не удалось открыть файл';
+  }
+
+  /// Downloads APK into cache/updates/ and opens the Android package installer.
+  static Future<String?> downloadAndInstallAndroidApk(
+    String url, {
+    void Function(double? progress, String statusText)? onProgress,
+  }) async {
+    if (!Platform.isAndroid) return null;
+    final client = http.Client();
+    IOSink? sink;
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      final resp = await client.send(req).timeout(const Duration(seconds: 25));
+      if (resp.statusCode != 200) {
+        return 'Сервер вернул ошибку HTTP ${resp.statusCode}';
+      }
+      final tmp = await getTemporaryDirectory();
+      final updatesDir = Directory('${tmp.path}/updates');
+      await updatesDir.create(recursive: true);
+      final outFile = File('${updatesDir.path}/Luch-Android.apk');
+      sink = outFile.openWrite();
+
+      final total = resp.contentLength ?? 0;
+      var received = 0;
+      await for (final chunk in resp.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        final frac = total > 0 ? (received / total).clamp(0.0, 1.0) : null;
+        final mb = (received / (1024 * 1024)).toStringAsFixed(1);
+        final totalMb =
+            total > 0 ? '/ ${(total / (1024 * 1024)).toStringAsFixed(1)} МБ' : 'МБ';
+        onProgress?.call(frac, 'Загрузка: $mb $totalMb');
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      onProgress?.call(1.0, 'Запускаем установщик...');
+      final res = await OpenFilex.open(outFile.path);
+      if (res.type == ResultType.done) return null;
+      return res.message.isNotEmpty
+          ? res.message
+          : 'Откройте файл ${outFile.path}';
+    } catch (e) {
+      return 'Ошибка загрузки APK: $e';
+    } finally {
+      await sink?.close();
+      client.close();
+    }
   }
 
   /// Opens the directory containing [path] (a downloaded file path or directory path).

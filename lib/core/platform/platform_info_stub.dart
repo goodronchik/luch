@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../protocol/transfer_models.dart';
 
 abstract final class PlatformInfo {
+  static String get hostOsKey => 'unknown';
   static String platformLabel() => 'Unknown';
   static String defaultDeviceName() => 'Луч';
   static bool get isWeb => false;
@@ -39,6 +40,11 @@ abstract final class PlatformInfo {
   static Widget? buildImagePreview(String path, {double size = 44}) => null;
   static Future<bool> openFolder(String path) async => false;
   static Future<String?> openFile(String path) async => 'Не поддерживается';
+  static Future<String?> downloadAndInstallAndroidApk(
+    String url, {
+    void Function(double? progress, String statusText)? onProgress,
+  }) async =>
+      'Не поддерживается';
   static Future<String?> openFileFolder(String path) async =>
       'Не поддерживается';
 }

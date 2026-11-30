@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.1.1';
-const String luchSemver = '0.1.1';
-const int luchAppBuildNumber = 6;
+const String luchAppVersion = '0.1.2';
+const String luchSemver = '0.1.2';
+const int luchAppBuildNumber = 7;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -23,7 +23,91 @@ class LuchReleaseNote {
   final List<String> changes;
 }
 
+class LuchPlatformDownload {
+  const LuchPlatformDownload({
+    required this.osKey,
+    required this.title,
+    required this.subtitle,
+    required this.filename,
+    required this.installTip,
+  });
+
+  final String osKey;
+  final String title;
+  final String subtitle;
+  final String filename;
+  final String installTip;
+
+  String urlForOrigin(String serverOrigin) {
+    var clean = serverOrigin.trim();
+    while (clean.endsWith('/')) {
+      clean = clean.substring(0, clean.length - 1);
+    }
+    return '$clean/downloads/$filename';
+  }
+}
+
+const List<LuchPlatformDownload> luchPlatformDownloads = [
+  LuchPlatformDownload(
+    osKey: 'android',
+    title: 'Android (.apk)',
+    subtitle: 'Прямая установка и автооткрытие по QR',
+    filename: 'Luch-Android.apk',
+    installTip:
+        'После загрузки откройте APK из уведомлений и нажмите «Установить».',
+  ),
+  LuchPlatformDownload(
+    osKey: 'macos',
+    title: 'macOS (.dmg)',
+    subtitle: 'Нативное приложение с меню-баром',
+    filename: 'Luch-macOS.dmg',
+    installTip:
+        'Откройте скачанный образ .dmg и перетащите «Луч» в папку «Программы».',
+  ),
+  LuchPlatformDownload(
+    osKey: 'windows',
+    title: 'Windows (.exe)',
+    subtitle: 'Установщик x64 с системным треем',
+    filename: 'Luch-Windows-Setup.exe',
+    installTip:
+        'Запустите Luch-Windows-Setup.exe и следуйте шагам мастера установки.',
+  ),
+  LuchPlatformDownload(
+    osKey: 'linux',
+    title: 'Linux (.deb)',
+    subtitle: 'Пакет для Ubuntu / Debian (amd64)',
+    filename: 'Luch-Linux-amd64.deb',
+    installTip:
+        'Установите командой: sudo apt install ./Luch-Linux-amd64.deb',
+  ),
+  LuchPlatformDownload(
+    osKey: 'ios',
+    title: 'iOS (.ipa без подписи)',
+    subtitle: 'Для AltStore / Sideloadly (или PWA в Safari)',
+    filename: 'Luch-iOS-unsigned.ipa',
+    installTip:
+        'На iPhone можно также нажать в Safari «Поделиться → На экран Домой» для PWA.',
+  ),
+];
+
+LuchPlatformDownload? luchDownloadForOsKey(String osKey) {
+  for (final d in luchPlatformDownloads) {
+    if (d.osKey == osKey) return d;
+  }
+  return null;
+}
+
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.1.2',
+    buildNumber: 7,
+    date: '30.11.2026',
+    changes: [
+      'Прямое скачивание установщиков с нашего сервера (https://main.lolkas.ru/luch/downloads/) и манифест latest.json для всех ОС.',
+      'Автоопределение ОС устройства на сайте (Android, macOS, Windows, Linux, iOS) с кнопкой быстрого скачивания и страницей download.html.',
+      'Обновление внутри приложения теперь скачивает установщик именно под вашу ОС; на Android APK можно скачать и сразу запустить установку.',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.1.1',
     buildNumber: 6,

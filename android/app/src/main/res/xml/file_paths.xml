@@ -3,5 +3,6 @@
     <external-path name="downloads" path="Download/" />
     <external-path name="external_all" path="." />
     <cache-path name="shared_incoming" path="shared_incoming/" />
+    <cache-path name="updates" path="updates/" />
     <files-path name="app_files" path="." />
 </paths>

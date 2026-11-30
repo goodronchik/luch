@@ -1,12 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_version.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/storage/paired_devices_store.dart';
 import '../../state/luch_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/file_visuals.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -250,6 +250,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 16),
         Card(
           child: ListTile(
+            leading: Icon(Icons.download_for_offline_outlined,
+                color: Theme.of(context).colorScheme.primary),
+            title: const Text('Установщики «Луч» для всех ОС'),
+            subtitle: Text(
+              luchDownloadForOsKey(PlatformInfo.hostOsKey) != null
+                  ? 'Ваша система: ${luchDownloadForOsKey(PlatformInfo.hostOsKey)!.title}'
+                  : 'Android, macOS, Windows, Linux и iOS',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showDownloadsDialog(
+              context,
+              serverOrigin: c.settings.serverOrigin,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
             leading: const Icon(Icons.info_outline_rounded),
             title: const Text('О приложении «Луч»'),
             subtitle: Text(
@@ -354,13 +372,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             if (c.availableUpdateVersion != null)
                               TextButton(
-                                onPressed: () => launchUrl(
-                                  Uri.parse(
-                                      'https://github.com/goodronchik/luch'),
-                                  mode: LaunchMode.externalApplication,
+                                onPressed: c.isDownloadingUpdate
+                                    ? null
+                                    : () async {
+                                        final err =
+                                            await c.downloadOrOpenUpdate();
+                                        if (err != null && dialogContext.mounted) {
+                                          ScaffoldMessenger.of(dialogContext)
+                                              .showSnackBar(
+                                            SnackBar(content: Text(err)),
+                                          );
+                                        }
+                                      },
+                                child: Text(
+                                  PlatformInfo.hostOsKey == 'android' &&
+                                          !PlatformInfo.isWeb
+                                      ? 'Установить'
+                                      : 'Скачать',
                                 ),
-                                child: const Text('Скачать'),
                               ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (c.isDownloadingUpdate ||
+                        c.updateDownloadStatus != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (c.isDownloadingUpdate)
+                              LinearProgressIndicator(
+                                value: c.updateDownloadProgress,
+                              ),
+                            if (c.updateDownloadStatus != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                c.updateDownloadStatus!,
+                                style:
+                                    Theme.of(dialogContext).textTheme.bodySmall,
+                              ),
+                            ],
                           ],
                         ),
                       ),
