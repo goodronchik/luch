@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.1.2';
+const String luchAppVersion = '0.1.2a';
 const String luchSemver = '0.1.2';
-const int luchAppBuildNumber = 7;
+const int luchAppBuildNumber = 8;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -62,7 +62,7 @@ const List<LuchPlatformDownload> luchPlatformDownloads = [
     subtitle: 'Нативное приложение с меню-баром',
     filename: 'Luch-macOS.dmg',
     installTip:
-        'Откройте скачанный образ .dmg и перетащите «Луч» в папку «Программы».',
+        'Перетащите «Луч» в «Программы». Если macOS покажет окно Gatekeeper: нажмите «Готово» → Системные настройки → Конфиденциальность и безопасность → «Открыть всё равно».',
   ),
   LuchPlatformDownload(
     osKey: 'windows',
@@ -70,7 +70,7 @@ const List<LuchPlatformDownload> luchPlatformDownloads = [
     subtitle: 'Установщик x64 с системным треем',
     filename: 'Luch-Windows-Setup.exe',
     installTip:
-        'Запустите Luch-Windows-Setup.exe и следуйте шагам мастера установки.',
+        'Запустите Luch-Windows-Setup.exe (если SmartScreen покажет окно: нажмите «Подробнее» → «Выполнить в любом случае»).',
   ),
   LuchPlatformDownload(
     osKey: 'linux',
@@ -98,6 +98,14 @@ LuchPlatformDownload? luchDownloadForOsKey(String osKey) {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.1.2a',
+    buildNumber: 8,
+    date: '30.11.2026',
+    changes: [
+      'В окно скачивания и на страницу download.html добавлены подсказки по первому запуску на macOS (Gatekeeper: Конфиденциальность и безопасность → «Открыть всё равно») и Windows (SmartScreen).',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.1.2',
     buildNumber: 7,
