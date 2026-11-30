@@ -15,6 +15,9 @@ class PairedDevice {
     required this.secret,
     required this.pairId,
     required this.lastSeenMs,
+    this.nameLocked = false,
+    this.lastLanIp,
+    this.lastLanPort,
   });
 
   final String id;
@@ -22,6 +25,31 @@ class PairedDevice {
   final String secret;
   final String pairId;
   final int lastSeenMs;
+  final bool nameLocked;
+  final String? lastLanIp;
+  final int? lastLanPort;
+
+  PairedDevice copyWith({
+    String? id,
+    String? name,
+    String? secret,
+    String? pairId,
+    int? lastSeenMs,
+    bool? nameLocked,
+    String? lastLanIp,
+    int? lastLanPort,
+  }) {
+    return PairedDevice(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      secret: secret ?? this.secret,
+      pairId: pairId ?? this.pairId,
+      lastSeenMs: lastSeenMs ?? this.lastSeenMs,
+      nameLocked: nameLocked ?? this.nameLocked,
+      lastLanIp: lastLanIp ?? this.lastLanIp,
+      lastLanPort: lastLanPort ?? this.lastLanPort,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -29,6 +57,9 @@ class PairedDevice {
         'secret': secret,
         'pairId': pairId,
         'lastSeen': lastSeenMs,
+        if (nameLocked) 'nameLocked': true,
+        if (lastLanIp != null && lastLanIp!.isNotEmpty) 'lastLanIp': lastLanIp,
+        if (lastLanPort != null && lastLanPort! > 0) 'lastLanPort': lastLanPort,
       };
 
   factory PairedDevice.fromJson(Map<String, dynamic> json) {
@@ -44,6 +75,9 @@ class PairedDevice {
               ? LuchPairing.pairIdFromSecret(secret)
               : ''),
       lastSeenMs: (json['lastSeen'] as num?)?.toInt() ?? 0,
+      nameLocked: json['nameLocked'] as bool? ?? false,
+      lastLanIp: json['lastLanIp'] as String?,
+      lastLanPort: (json['lastLanPort'] as num?)?.toInt(),
     );
   }
 }

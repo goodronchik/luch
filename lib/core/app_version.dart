@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.1.2c';
-const String luchSemver = '0.1.2';
-const int luchAppBuildNumber = 10;
+const String luchAppVersion = '0.2.0';
+const String luchSemver = '0.2.0';
+const int luchAppBuildNumber = 11;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -101,6 +101,16 @@ LuchPlatformDownload? luchDownloadForOsKey(String osKey) {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.2.0',
+    buildNumber: 11,
+    date: '30.11.2026',
+    changes: [
+      'Автоматическое сканирование устройств в локальной сети (Wi-Fi) по UDP-маякам и прямое сопряжение / отправка файлов и текста без QR-кода и интернета.',
+      'Фиксация имён устройств (`nameLocked`) и запоминание последнего LAN-адреса: заданное имя больше не сбрасывается при повторных подключениях, а отправка по Wi-Fi выбирается автоматически, когда устройство рядом.',
+      'Исправлена гонка 1-tap подключения (`Код не найден или уже использован`): теперь инициатор сначала создаёт комнату на сервере (`onHosted`), и только потом отправляет вызов второму устройству.',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.1.2c',
     buildNumber: 10,

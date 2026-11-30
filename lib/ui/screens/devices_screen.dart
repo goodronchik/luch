@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/lan_discovery.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/protocol/transfer_models.dart';
 import '../../core/storage/paired_devices_store.dart';
@@ -129,6 +130,112 @@ class _DevicesScreenState extends State<DevicesScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  children: [
+                    Icon(Icons.radar_rounded, color: cs.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Поиск в локальной сети (Wi-Fi)',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            c.supportsLocalLan
+                                ? 'Находит устройства рядом без интернета и QR — можно сразу зафиксировать имя и отправлять файлы.'
+                                : 'Поиск по Wi-Fi доступен в нативных приложениях (Android, macOS, Windows, Linux).',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (c.supportsLocalLan) ...[
+                      const SizedBox(width: 10),
+                      OutlinedButton.icon(
+                        onPressed: c.isLanScanning ? null : c.scanLanNetwork,
+                        icon: c.isLanScanning
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 18),
+                        label: Text(c.isLanScanning ? 'Поиск...' : 'Сканировать'),
+                      ),
+                    ],
+                  ],
+                ),
+                if (c.supportsLocalLan) ...[
+                  const SizedBox(height: 12),
+                  if (c.lanPeers.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.surfaceAlt
+                            : AppTheme.lightSurfaceAlt,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isDark ? AppTheme.border : AppTheme.lightBorder,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.wifi_find_rounded,
+                            color: Theme.of(context).hintColor,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Пока никого не видно. Откройте «Луч» на другом устройстве в том же Wi-Fi и нажмите «Сканировать».',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    for (var i = 0; i < c.lanPeers.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 18,
+                          color: isDark ? AppTheme.border : AppTheme.lightBorder,
+                        ),
+                      _LanDiscoveredRow(
+                        peer: c.lanPeers[i],
+                        alreadySaved: devices
+                            .any((d) => d.id == c.lanPeers[i].deviceId),
+                        hasPayload: c.queuedFiles.isNotEmpty ||
+                            c.draftText.trim().isNotEmpty,
+                        onAction: () async {
+                          final peer = c.lanPeers[i];
+                          await c.pairOrSendLanPeer(peer);
+                          if (c.queuedFiles.isNotEmpty ||
+                              c.draftText.trim().isNotEmpty) {
+                            widget.onJumpToSend();
+                          }
+                        },
+                      ),
+                    ],
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Icon(Icons.devices_other_rounded, color: cs.primary),
@@ -214,12 +321,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     _PairedDeviceRow(
                       device: devices[i],
                       isOnline: c.isDeviceOnline(devices[i]),
+                      isLanOnline: c.matchingLanPeer(devices[i]) != null,
                       lastSeenText: _formatTime(devices[i].lastSeenMs),
                       onConnect: () {
                         widget.onJumpToSend();
                         c.connectToPairedDevice(devices[i]);
                       },
                       onRename: () => _promptRenameDevice(context, devices[i]),
+                      onToggleLock: () =>
+                          c.toggleDeviceNameLock(devices[i].id),
                       onForget: () => c.forgetDevice(devices[i].id),
                     ),
                   ],
@@ -355,21 +465,89 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 }
 
+class _LanDiscoveredRow extends StatelessWidget {
+  const _LanDiscoveredRow({
+    required this.peer,
+    required this.alreadySaved,
+    required this.hasPayload,
+    required this.onAction,
+  });
+
+  final LanPeerInfo peer;
+  final bool alreadySaved;
+  final bool hasPayload;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        CircleAvatar(
+          backgroundColor: AppTheme.success.withValues(alpha: 0.14),
+          child: Icon(
+            deviceIconForName('${peer.deviceName} ${peer.osKey}'),
+            color: AppTheme.success,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                peer.deviceName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Text(
+                '${peer.ipAddress} • Wi-Fi',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        ElevatedButton.icon(
+          onPressed: peer.port > 0 ? onAction : null,
+          icon: Icon(
+            hasPayload
+                ? Icons.send_rounded
+                : (alreadySaved
+                    ? Icons.sync_rounded
+                    : Icons.push_pin_outlined),
+            size: 17,
+          ),
+          label: Text(
+            hasPayload
+                ? 'Отправить'
+                : (alreadySaved ? 'Обновить' : 'Зафиксировать'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _PairedDeviceRow extends StatelessWidget {
   const _PairedDeviceRow({
     required this.device,
     required this.isOnline,
+    required this.isLanOnline,
     required this.lastSeenText,
     required this.onConnect,
     required this.onRename,
+    required this.onToggleLock,
     required this.onForget,
   });
 
   final PairedDevice device;
   final bool isOnline;
+  final bool isLanOnline;
   final String lastSeenText;
   final VoidCallback onConnect;
   final VoidCallback onRename;
+  final VoidCallback onToggleLock;
   final VoidCallback onForget;
 
   @override
@@ -377,6 +555,9 @@ class _PairedDeviceRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final statusColor =
         isOnline ? AppTheme.success : Theme.of(context).hintColor;
+    final statusLabel = isLanOnline
+        ? 'В сети (Wi-Fi)'
+        : (isOnline ? 'В сети' : 'Офлайн');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -408,6 +589,14 @@ class _PairedDeviceRow extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (device.nameLocked) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.push_pin_rounded,
+                          size: 14,
+                          color: cs.primary,
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -419,7 +608,7 @@ class _PairedDeviceRow extends StatelessWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          isOnline ? 'В сети' : 'Офлайн',
+                          statusLabel,
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
@@ -431,12 +620,26 @@ class _PairedDeviceRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Последний контакт: $lastSeenText',
+                    'Последний контакт: $lastSeenText'
+                    '${device.lastLanIp != null ? ' • ${device.lastLanIp}' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
+              ),
+            ),
+            IconButton(
+              tooltip: device.nameLocked
+                  ? 'Имя зафиксировано (нажмите, чтобы открепить)'
+                  : 'Зафиксировать имя',
+              onPressed: onToggleLock,
+              icon: Icon(
+                device.nameLocked
+                    ? Icons.push_pin_rounded
+                    : Icons.push_pin_outlined,
+                size: 19,
+                color: device.nameLocked ? cs.primary : null,
               ),
             ),
             IconButton(
@@ -454,8 +657,11 @@ class _PairedDeviceRow extends StatelessWidget {
         const SizedBox(height: 10),
         ElevatedButton.icon(
           onPressed: onConnect,
-          icon: const Icon(Icons.link_rounded, size: 18),
-          label: const Text('Подключиться'),
+          icon: Icon(
+            isLanOnline ? Icons.wifi_rounded : Icons.link_rounded,
+            size: 18,
+          ),
+          label: Text(isLanOnline ? 'Отправить / Связать по Wi-Fi' : 'Подключиться'),
         ),
       ],
     );

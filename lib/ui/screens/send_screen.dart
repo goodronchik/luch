@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform/file_io_adapter.dart';
+import '../../core/platform/lan_discovery.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/protocol/transfer_models.dart';
 import '../../core/storage/paired_devices_store.dart';
@@ -334,17 +335,24 @@ class _SendScreenState extends State<SendScreen> {
                 ),
               ),
             ),
-          if (c.devices.isNotEmpty) ...[
+          if (c.devices.isNotEmpty || c.lanPeers.isNotEmpty || c.supportsLocalLan) ...[
             const SizedBox(height: 14),
             _QuickSendDevicesBar(
               devices: c.devices,
+              lanPeers: c.lanPeers,
               isOnline: c.isDeviceOnline,
+              isLanOnline: (d) => c.matchingLanPeer(d) != null,
+              isScanning: c.isLanScanning,
+              canScanLan: c.supportsLocalLan,
+              onScanLan: c.scanLanNetwork,
               hasPayload: (c.sendMode == SendContentMode.files &&
                       files.isNotEmpty) ||
                   (c.sendMode == SendContentMode.text &&
                       c.draftText.trim().isNotEmpty),
               onTapDevice: c.connectToPairedDevice,
               onDropToDevice: c.sendDropFilesToDevice,
+              onTapLanPeer: c.pairOrSendLanPeer,
+              onDropToLanPeer: c.sendDropFilesToLanPeer,
             ),
           ],
         ],
@@ -620,23 +628,43 @@ class _StatusBanner extends StatelessWidget {
 class _QuickSendDevicesBar extends StatelessWidget {
   const _QuickSendDevicesBar({
     required this.devices,
+    required this.lanPeers,
     required this.isOnline,
+    required this.isLanOnline,
+    required this.isScanning,
+    required this.canScanLan,
+    required this.onScanLan,
     required this.hasPayload,
     required this.onTapDevice,
     required this.onDropToDevice,
+    required this.onTapLanPeer,
+    required this.onDropToLanPeer,
   });
 
   final List<PairedDevice> devices;
+  final List<LanPeerInfo> lanPeers;
   final bool Function(PairedDevice device) isOnline;
+  final bool Function(PairedDevice device) isLanOnline;
+  final bool isScanning;
+  final bool canScanLan;
+  final VoidCallback onScanLan;
   final bool hasPayload;
   final ValueChanged<PairedDevice> onTapDevice;
   final Future<void> Function(List<dynamic> files, PairedDevice device)
       onDropToDevice;
+  final ValueChanged<LanPeerInfo> onTapLanPeer;
+  final Future<void> Function(List<dynamic> files, LanPeerInfo peer)
+      onDropToLanPeer;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pairedIds = devices.map((d) => d.id).toSet();
+    final extraLanPeers = lanPeers
+        .where((p) => !pairedIds.contains(p.deviceId) && p.port > 0)
+        .toList();
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -652,31 +680,62 @@ class _QuickSendDevicesBar extends StatelessWidget {
                     hasPayload
                         ? 'Отправить сразу на устройство'
                         : PlatformInfo.isDesktopNative || PlatformInfo.isWeb
-                            ? 'Быстрое подключение (или перетащите файл на устройство)'
-                            : 'Быстрое подключение к своим устройствам',
+                            ? 'Устройства рядом и сопряжённые (клик или Drop)'
+                            : 'Устройства рядом и сопряжённые',
                     style: Theme.of(context)
                         .textTheme
                         .titleSmall
                         ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final device in devices)
-                  _QuickDeviceChip(
-                    device: device,
-                    online: isOnline(device),
-                    isDark: isDark,
-                    onTap: () => onTapDevice(device),
-                    onDropFiles: (files) => onDropToDevice(files, device),
+                if (canScanLan)
+                  TextButton.icon(
+                    onPressed: isScanning ? null : onScanLan,
+                    icon: isScanning
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.radar_rounded, size: 16),
+                    label: Text(isScanning ? 'Поиск...' : 'Wi-Fi'),
                   ),
               ],
             ),
+            const SizedBox(height: 10),
+            if (devices.isEmpty && extraLanPeers.isEmpty)
+              Text(
+                'Нажмите «Wi-Fi», чтобы найти устройства в одной сети, или сопрягите по QR.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final device in devices)
+                    _QuickDeviceChip(
+                      label: device.name,
+                      iconData: deviceIconForName(device.name),
+                      online: isOnline(device),
+                      badgeText: isLanOnline(device) ? 'Wi-Fi' : null,
+                      isDark: isDark,
+                      onTap: () => onTapDevice(device),
+                      onDropFiles: (files) => onDropToDevice(files, device),
+                    ),
+                  for (final peer in extraLanPeers)
+                    _QuickDeviceChip(
+                      label: peer.deviceName,
+                      iconData:
+                          deviceIconForName('${peer.deviceName} ${peer.osKey}'),
+                      online: true,
+                      badgeText: 'Wi-Fi',
+                      isDark: isDark,
+                      onTap: () => onTapLanPeer(peer),
+                      onDropFiles: (files) => onDropToLanPeer(files, peer),
+                    ),
+                ],
+              ),
           ],
         ),
       ),
@@ -686,18 +745,22 @@ class _QuickSendDevicesBar extends StatelessWidget {
 
 class _QuickDeviceChip extends StatefulWidget {
   const _QuickDeviceChip({
-    required this.device,
+    required this.label,
+    required this.iconData,
     required this.online,
     required this.isDark,
     required this.onTap,
     required this.onDropFiles,
+    this.badgeText,
   });
 
-  final PairedDevice device;
+  final String label;
+  final IconData iconData;
   final bool online;
   final bool isDark;
   final VoidCallback onTap;
   final Future<void> Function(List<dynamic> files) onDropFiles;
+  final String? badgeText;
 
   @override
   State<_QuickDeviceChip> createState() => _QuickDeviceChipState();
@@ -746,7 +809,7 @@ class _QuickDeviceChipState extends State<_QuickDeviceChip> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  deviceIconForName(widget.device.name),
+                  widget.iconData,
                   size: 18,
                   color: widget.online
                       ? cs.primary
@@ -755,12 +818,23 @@ class _QuickDeviceChipState extends State<_QuickDeviceChip> {
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    widget.device.name,
+                    widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
+                if (widget.badgeText != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.badgeText!,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.success,
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 8),
                 Container(
                   width: 8,

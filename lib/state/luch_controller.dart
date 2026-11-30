@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/app_version.dart';
 import '../core/platform/file_io_adapter.dart';
+import '../core/platform/lan_discovery.dart';
 import '../core/platform/local_lan_bridge.dart';
 import '../core/platform/platform_info.dart';
 import '../core/protocol/transfer_models.dart';
@@ -42,6 +43,7 @@ class LuchController extends ChangeNotifier {
 
   final LuchPreferencesStore _prefsStore = LuchPreferencesStore();
   late final LocalLanBridge _lanBridge;
+  final LanDiscoveryService _lanDiscovery = LanDiscoveryService();
 
   LuchSettings _settings = LuchSettings(
     deviceId: '',
@@ -112,6 +114,8 @@ class LuchController extends ChangeNotifier {
   // Optional Local LAN HTTP state (native platforms only)
   List<LanAddress> _lanInterfaces = const [];
   LanAddress? _selectedLanInterface;
+  List<LanPeerInfo> _lanPeers = const [];
+  bool _isLanScanning = false;
   ParsedSessionUri? _connectedLanUri;
   SessionInfo? _connectedLanSession;
   bool _isLanTransferring = false;
@@ -139,9 +143,19 @@ class LuchController extends ChangeNotifier {
   int get switchToReceiveTick => _switchToReceiveTick;
   int get switchToSendTick => _switchToSendTick;
   bool isDeviceOnline(PairedDevice device) =>
-      _presenceStatus == 'online' && (_onlinePairs[device.pairId] ?? false);
+      (_presenceStatus == 'online' && (_onlinePairs[device.pairId] ?? false)) ||
+      matchingLanPeer(device) != null;
   int get onlineDevicesCount =>
       _devices.where((d) => isDeviceOnline(d)).length;
+  List<LanPeerInfo> get lanPeers => List.unmodifiable(_lanPeers);
+  bool get isLanScanning => _isLanScanning;
+
+  LanPeerInfo? matchingLanPeer(PairedDevice device) {
+    for (final peer in _lanPeers) {
+      if (peer.deviceId == device.id) return peer;
+    }
+    return null;
+  }
   String? get availableUpdateVersion => _availableUpdateVersion;
   int? get availableUpdateBuild => _availableUpdateBuild;
   String? get availableUpdateUrl => _availableUpdateUrl;
@@ -236,6 +250,19 @@ class LuchController extends ChangeNotifier {
 
     if (PlatformInfo.supportsLocalLanServer) {
       await refreshLanInterfaces();
+      unawaited(
+        _lanDiscovery.start(
+          deviceId: _settings.deviceId,
+          deviceName: _settings.deviceName,
+          osKey: PlatformInfo.hostOsKey,
+          customSaveDirectoryGetter: () => _settings.customSaveDirectory,
+          onPeersChanged: _handleLanPeersChanged,
+          onIncomingPair: _handleIncomingLanPair,
+          onProgress: _handleProgress,
+          onHistory: _handleHistory,
+          onIncomingText: _handleIncomingLanText,
+        ),
+      );
     }
 
     PlatformInfo.listenIncomingDeepLinks(
@@ -339,6 +366,7 @@ class LuchController extends ChangeNotifier {
       _configFetchedAt = null;
       await loadServerConfig(force: true);
     }
+    _lanDiscovery.updateIdentity(deviceName: nextName);
     _syncPresenceRegistration();
     notifyListeners();
   }
@@ -359,14 +387,19 @@ class LuchController extends ChangeNotifier {
     if (clean.isEmpty) return;
     final idx = _devices.indexWhere((d) => d.id == id);
     if (idx < 0) return;
-    final old = _devices[idx];
-    _devices[idx] = PairedDevice(
-      id: old.id,
+    _devices[idx] = _devices[idx].copyWith(
       name: clean,
-      secret: old.secret,
-      pairId: old.pairId,
-      lastSeenMs: old.lastSeenMs,
+      nameLocked: true,
     );
+    await _prefsStore.saveDevices(_devices);
+    notifyListeners();
+  }
+
+  Future<void> toggleDeviceNameLock(String id) async {
+    final idx = _devices.indexWhere((d) => d.id == id);
+    if (idx < 0) return;
+    final old = _devices[idx];
+    _devices[idx] = old.copyWith(nameLocked: !old.nameLocked);
     await _prefsStore.saveDevices(_devices);
     notifyListeners();
   }
@@ -491,19 +524,36 @@ class LuchController extends ChangeNotifier {
     required String peerDeviceId,
     required String name,
     required String secret,
+    String? lanIp,
+    int? lanPort,
   }) {
     final normalized = LuchPairing.normalizeSecret(secret);
     final pairId = LuchPairing.pairIdFromSecret(normalized);
     final id = peerDeviceId.isNotEmpty ? peerDeviceId : 'pair:$pairId';
+    PairedDevice? existing;
+    for (final d in _devices) {
+      if (d.id == id || d.pairId == pairId) {
+        existing = d;
+        break;
+      }
+    }
     _devices.removeWhere((d) => d.id == id || d.pairId == pairId);
+    final preserveName = (existing != null && existing.nameLocked)
+        ? existing.name
+        : (name.isNotEmpty ? name : (existing?.name ?? 'Устройство'));
     _devices.insert(
       0,
       PairedDevice(
         id: id,
-        name: name.isNotEmpty ? name : 'Устройство',
+        name: preserveName,
         secret: normalized,
         pairId: pairId,
         lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+        nameLocked: existing?.nameLocked ?? false,
+        lastLanIp: lanIp ?? existing?.lastLanIp,
+        lastLanPort: (lanPort != null && lanPort > 0)
+            ? lanPort
+            : existing?.lastLanPort,
       ),
     );
     _prefsStore.saveDevices(_devices);
@@ -710,6 +760,20 @@ class LuchController extends ChangeNotifier {
       ..addAll(sources);
     notifyListeners();
     await connectToPairedDevice(device);
+  }
+
+  Future<void> sendDropFilesToLanPeer(
+    List<dynamic> dropFiles,
+    LanPeerInfo peer,
+  ) async {
+    final sources = await PlatformFileStorage.sourcesFromDropFiles(dropFiles);
+    if (sources.isEmpty) return;
+    _sendMode = SendContentMode.files;
+    _queuedFiles
+      ..clear()
+      ..addAll(sources);
+    notifyListeners();
+    await pairOrSendLanPeer(peer);
   }
 
   Future<void> _startHostRoom() async {
@@ -1136,7 +1200,7 @@ class LuchController extends ChangeNotifier {
     if (code == 'room-not-found' &&
         !_isHostRole &&
         _phase == WebRtcPhase.connecting &&
-        _joinRetryAttempts < 8 &&
+        _joinRetryAttempts < 12 &&
         _activeSecret != null) {
       _joinRetryAttempts++;
       _joinRetryTimer?.cancel();
@@ -1172,13 +1236,291 @@ class LuchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- LAN Discovery & Direct Wi-Fi Pair / Push ---
+
+  void _handleLanPeersChanged(List<LanPeerInfo> updated) {
+    _lanPeers = updated;
+    var devicesChanged = false;
+    for (var i = 0; i < _devices.length; i++) {
+      final d = _devices[i];
+      for (final p in updated) {
+        if (p.deviceId == d.id && p.port > 0) {
+          final nextName =
+              (!d.nameLocked && p.deviceName.isNotEmpty) ? p.deviceName : d.name;
+          if (d.lastLanIp != p.ipAddress ||
+              d.lastLanPort != p.port ||
+              nextName != d.name) {
+            _devices[i] = d.copyWith(
+              name: nextName,
+              lastLanIp: p.ipAddress,
+              lastLanPort: p.port,
+            );
+            devicesChanged = true;
+          }
+        }
+      }
+    }
+    if (devicesChanged) {
+      unawaited(_prefsStore.saveDevices(_devices));
+    }
+    notifyListeners();
+  }
+
+  Future<bool> _handleIncomingLanPair(
+    String fromDeviceId,
+    String fromName,
+    String secret,
+    String ipAddress,
+    int port,
+  ) async {
+    _upsertPairedDevice(
+      peerDeviceId: fromDeviceId,
+      name: fromName,
+      secret: secret,
+      lanIp: ipAddress,
+      lanPort: port,
+    );
+    _notice = 'Устройство «$fromName» сопряжено по Wi-Fi';
+    unawaited(PlatformInfo.hapticLight());
+    notifyListeners();
+    return true;
+  }
+
+  void _handleIncomingLanText(String sender, String text) {
+    _incomingText = text;
+    _appendHistoryEntries([
+      TransferHistoryEntry(
+        id: 'lan_txt_${DateTime.now().microsecondsSinceEpoch}',
+        fileName: 'Текст (${text.length} симв.)',
+        sizeBytes: text.length,
+        direction: TransferDirection.received,
+        peerName: sender,
+        timestamp: DateTime.now(),
+        success: true,
+      ),
+    ]);
+    unawaited(PlatformInfo.hapticLight());
+    if (_settings.autoCopyText) {
+      unawaited(
+        Clipboard.setData(ClipboardData(text: text)).catchError((_) {}),
+      );
+      _notice = 'Текст от «$sender» получен по Wi-Fi и скопирован';
+    } else {
+      _notice = 'Получен текст от «$sender» по Wi-Fi';
+    }
+    unawaited(
+      PlatformInfo.showNotification(
+        title: 'Текст по Wi-Fi от $sender',
+        body: text.trim().replaceAll('\n', ' '),
+      ),
+    );
+    notifyListeners();
+  }
+
+  Future<void> scanLanNetwork() async {
+    if (!PlatformInfo.supportsLocalLanServer) return;
+    _isLanScanning = true;
+    notifyListeners();
+    await _lanDiscovery.scanNow();
+    for (final d in _devices) {
+      if (d.lastLanIp != null &&
+          d.lastLanPort != null &&
+          d.lastLanPort! > 0) {
+        unawaited(_lanDiscovery.probeAddress(d.lastLanIp!, d.lastLanPort!));
+      }
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    _isLanScanning = false;
+    notifyListeners();
+  }
+
+  Future<void> pairOrSendLanPeer(LanPeerInfo peer) async {
+    _statusError = null;
+    _notice = 'Подключаемся по Wi-Fi к «${peer.deviceName}»...';
+    notifyListeners();
+
+    String? existingSecret;
+    for (final d in _devices) {
+      if (d.id == peer.deviceId) {
+        existingSecret = d.secret;
+        break;
+      }
+    }
+    final secret = existingSecret ?? LuchPairing.createPairingSecret();
+
+    try {
+      final result = await _lanDiscovery.pairWithPeer(
+        ipAddress: peer.ipAddress,
+        port: peer.port,
+        myDeviceId: _settings.deviceId,
+        myDeviceName: _settings.deviceName,
+        myOsKey: PlatformInfo.hostOsKey,
+        secret: secret,
+      );
+      final peerId = result.deviceId.isNotEmpty ? result.deviceId : peer.deviceId;
+      final peerName =
+          result.deviceName.isNotEmpty ? result.deviceName : peer.deviceName;
+      _upsertPairedDevice(
+        peerDeviceId: peerId,
+        name: peerName,
+        secret: secret,
+        lanIp: peer.ipAddress,
+        lanPort: peer.port,
+      );
+
+      final hasFiles =
+          _sendMode == SendContentMode.files && _queuedFiles.isNotEmpty;
+      final hasText =
+          _sendMode == SendContentMode.text && _draftText.trim().isNotEmpty;
+
+      if (hasFiles) {
+        await _sendFilesOverLan(
+          ip: peer.ipAddress,
+          port: peer.port,
+          peerLabel: peerName,
+        );
+      } else if (hasText) {
+        await _sendTextOverLan(
+          ip: peer.ipAddress,
+          port: peer.port,
+          peerLabel: peerName,
+          text: _draftText,
+        );
+      } else {
+        _notice = 'Устройство «$peerName» зафиксировано и сохранено';
+        unawaited(PlatformInfo.hapticLight());
+      }
+    } catch (e) {
+      _statusError = 'Не удалось подключиться по Wi-Fi к ${peer.deviceName}: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> _sendFilesOverLan({
+    required String ip,
+    required int port,
+    required String peerLabel,
+  }) async {
+    final files = List<OutgoingFileSource>.from(_queuedFiles);
+    if (files.isEmpty) return;
+    _clearFinishedSendProgress();
+    _isLanTransferring = true;
+    _notice = 'Отправка по Wi-Fi на «$peerLabel»...';
+    notifyListeners();
+    try {
+      await _lanDiscovery.sendFilesToPeer(
+        ipAddress: ip,
+        port: port,
+        peerLabel: peerLabel,
+        myDeviceName: _settings.deviceName,
+        files: files,
+        onProgress: _handleProgress,
+        onHistory: _handleHistory,
+      );
+      _notice = 'Отправлено по Wi-Fi на «$peerLabel»';
+      unawaited(PlatformInfo.hapticLight());
+    } finally {
+      _isLanTransferring = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _sendTextOverLan({
+    required String ip,
+    required int port,
+    required String peerLabel,
+    required String text,
+  }) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    _isLanTransferring = true;
+    _notice = 'Отправка текста по Wi-Fi на «$peerLabel»...';
+    notifyListeners();
+    try {
+      await _lanDiscovery.sendTextToPeer(
+        ipAddress: ip,
+        port: port,
+        myDeviceName: _settings.deviceName,
+        text: text,
+      );
+      _appendHistoryEntries([
+        TransferHistoryEntry(
+          id: 'lan_txt_${DateTime.now().microsecondsSinceEpoch}',
+          fileName: 'Текст (${clean.length} симв.)',
+          sizeBytes: clean.length,
+          direction: TransferDirection.sent,
+          peerName: peerLabel,
+          timestamp: DateTime.now(),
+          success: true,
+        ),
+      ]);
+      _notice = 'Текст доставлен по Wi-Fi на «$peerLabel»';
+      unawaited(PlatformInfo.hapticLight());
+    } finally {
+      _isLanTransferring = false;
+      notifyListeners();
+    }
+  }
+
   // --- Presence 1-tap connect to paired devices ---
 
   Future<void> connectToPairedDevice(PairedDevice device) async {
+    final hasFiles =
+        _sendMode == SendContentMode.files && _queuedFiles.isNotEmpty;
+    final hasText =
+        _sendMode == SendContentMode.text && _draftText.trim().isNotEmpty;
+
+    // 1. Prefer direct local Wi-Fi transfer when payload is ready and peer is on LAN.
+    if ((hasFiles || hasText) && PlatformInfo.supportsLocalLanServer) {
+      var lanPeer = matchingLanPeer(device);
+      if (lanPeer == null &&
+          device.lastLanIp != null &&
+          device.lastLanPort != null &&
+          device.lastLanPort! > 0) {
+        final reachable = await _lanDiscovery.probeAddress(
+          device.lastLanIp!,
+          device.lastLanPort!,
+        );
+        if (reachable) {
+          lanPeer = matchingLanPeer(device) ??
+              LanPeerInfo(
+                deviceId: device.id,
+                deviceName: device.name,
+                osKey: 'unknown',
+                ipAddress: device.lastLanIp!,
+                port: device.lastLanPort!,
+                lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+              );
+        }
+      }
+      if (lanPeer != null && lanPeer.port > 0) {
+        try {
+          if (hasFiles) {
+            await _sendFilesOverLan(
+              ip: lanPeer.ipAddress,
+              port: lanPeer.port,
+              peerLabel: device.name,
+            );
+          } else {
+            await _sendTextOverLan(
+              ip: lanPeer.ipAddress,
+              port: lanPeer.port,
+              peerLabel: device.name,
+              text: _draftText,
+            );
+          }
+          return;
+        } catch (_) {
+          // Fall back cleanly to WebRTC over internet if LAN push failed.
+        }
+      }
+    }
+
+    // 2. WebRTC + Presence signaling: host room FIRST so joiner never hits room-not-found.
     final presence = _presence;
     if (presence == null || _presenceStatus != 'online') {
       _statusError =
-          'Канал присутствия не подключён. Проверьте интернет и откройте приложение на втором устройстве.';
+          'Канал присутствия не подключён. Проверьте интернет и откройте приложение на втором устройстве (или используйте поиск по Wi-Fi).';
       notifyListeners();
       return;
     }
@@ -1186,7 +1528,7 @@ class LuchController extends ChangeNotifier {
     _clearFinishedSendProgress();
     await resetWebRtcSession();
     _statusError = null;
-    _notice = 'Вызываем «${device.name}»...';
+    _notice = 'Создаём комнату и вызываем «${device.name}»...';
     _phase = WebRtcPhase.connecting;
     _isHostRole = true;
     _activeSecret = device.secret;
@@ -1204,10 +1546,16 @@ class LuchController extends ChangeNotifier {
       }
     });
 
-    presence.call(
-      pairId: device.pairId,
-      callId: callId,
-      toDeviceId: device.id.startsWith('pair:') ? null : device.id,
+    await _hostWithExistingSecret(
+      device.secret,
+      onRoomHosted: () {
+        if (_outgoingCallId != callId) return;
+        presence.call(
+          pairId: device.pairId,
+          callId: callId,
+          toDeviceId: device.id.startsWith('pair:') ? null : device.id,
+        );
+      },
     );
   }
 
@@ -1309,18 +1657,21 @@ class LuchController extends ChangeNotifier {
     _outgoingCallId = null;
     if (!accepted) {
       unawaited(PlatformInfo.setForegroundTransferActive(active: false));
-    _phase = WebRtcPhase.idle;
+      _phase = WebRtcPhase.idle;
       _notice = reason ?? 'Вызов отклонён';
       notifyListeners();
       return;
     }
     final secret = _activeSecret;
-    if (secret != null) {
+    if (secret != null && _signaling == null) {
       unawaited(_hostWithExistingSecret(secret));
     }
   }
 
-  Future<void> _hostWithExistingSecret(String secret) async {
+  Future<void> _hostWithExistingSecret(
+    String secret, {
+    VoidCallback? onRoomHosted,
+  }) async {
     if (_configFetchedAt == null) {
       await loadServerConfig().timeout(
         const Duration(milliseconds: 1200),
@@ -1337,10 +1688,14 @@ class LuchController extends ChangeNotifier {
         },
         onHosted: (expiresAt) {
           _expiresAtMs = expiresAt;
+          onRoomHosted?.call();
           notifyListeners();
         },
-        onMatched: (peerId, peerDevice, initiator) =>
-            _handleMatched(peerDevice, initiator),
+        onMatched: (peerId, peerDevice, initiator) {
+          _outgoingCallTimer?.cancel();
+          _outgoingCallId = null;
+          _handleMatched(peerDevice, initiator);
+        },
         onSignal: (data) => _peer?.handleSignal(data),
         onPeerLeft: _handlePeerLeft,
         onError: _handleSignalingError,
@@ -1561,6 +1916,7 @@ class LuchController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _presence?.dispose();
+    unawaited(_lanDiscovery.stop());
     unawaited(_lanBridge.stop());
     unawaited(resetWebRtcSession());
     super.dispose();
