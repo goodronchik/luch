@@ -944,6 +944,7 @@ class LuchController extends ChangeNotifier {
   Future<void> _handleMatched(String peerDevice, bool initiator) async {
     _joinRetryTimer?.cancel();
     _peerName = peerDevice;
+    _notice = null;
     _phase = WebRtcPhase.connecting;
     notifyListeners();
 
@@ -1470,8 +1471,8 @@ class LuchController extends ChangeNotifier {
     final hasText =
         _sendMode == SendContentMode.text && _draftText.trim().isNotEmpty;
 
-    // 1. Prefer direct local Wi-Fi transfer when payload is ready and peer is on LAN.
-    if ((hasFiles || hasText) && PlatformInfo.supportsLocalLanServer) {
+    // 1. Prefer direct local Wi-Fi when peer is reachable on LAN.
+    if (PlatformInfo.supportsLocalLanServer) {
       var lanPeer = matchingLanPeer(device);
       if (lanPeer == null &&
           device.lastLanIp != null &&
@@ -1494,6 +1495,14 @@ class LuchController extends ChangeNotifier {
         }
       }
       if (lanPeer != null && lanPeer.port > 0) {
+        if (!hasFiles && !hasText) {
+          await resetWebRtcSession();
+          _statusError = null;
+          _notice =
+              '«${device.name}» в сети Wi-Fi (${lanPeer.ipAddress}) — выберите файлы и нажмите на устройство для мгновенной отправки.';
+          notifyListeners();
+          return;
+        }
         try {
           if (hasFiles) {
             await _sendFilesOverLan(

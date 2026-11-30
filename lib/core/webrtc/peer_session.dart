@@ -93,6 +93,7 @@ class PeerSession {
   RTCPeerConnection? _pc;
   RTCDataChannel? _channel;
   PeerDataLink? _link;
+  Timer? _connectTimer;
   Timer? _authTimer;
   Timer? _authRetryTimer;
   final List<RTCIceCandidate> _pendingCandidates = [];
@@ -159,6 +160,17 @@ class PeerSession {
     };
 
     _initialized = true;
+
+    _connectTimer?.cancel();
+    _connectTimer = Timer(const Duration(seconds: 18), () {
+      if (!_channelOpened && !_disposed) {
+        _fail(
+          TimeoutException(
+            'Не удалось установить прямое P2P-соединение. Если устройства в одном Wi-Fi, выберите файлы и отправьте напрямую по Wi-Fi.',
+          ),
+        );
+      }
+    });
 
     if (isHost) {
       final init = RTCDataChannelInit()..ordered = true;
@@ -289,6 +301,8 @@ class PeerSession {
       return;
     }
     _channelOpened = true;
+    _connectTimer?.cancel();
+    _connectTimer = null;
     final pc = _pc;
     if (pc == null) return;
 
@@ -430,6 +444,8 @@ class PeerSession {
   void _maybeHandOff() {
     if (_handedOff || !_verified || !_peerVerifiedUs || _link == null) return;
     _handedOff = true;
+    _connectTimer?.cancel();
+    _connectTimer = null;
     _authTimer?.cancel();
     _authTimer = null;
     _authRetryTimer?.cancel();
@@ -441,6 +457,7 @@ class PeerSession {
   void _fail(Object error) {
     if (_disposed) return;
     _disposed = true;
+    _connectTimer?.cancel();
     _authTimer?.cancel();
     _authRetryTimer?.cancel();
     _closeResources();
@@ -450,6 +467,7 @@ class PeerSession {
   Future<void> close() async {
     if (_disposed) return;
     _disposed = true;
+    _connectTimer?.cancel();
     _authTimer?.cancel();
     _authRetryTimer?.cancel();
     await _closeResources();

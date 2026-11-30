@@ -215,9 +215,16 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             c.draftText.trim().isNotEmpty,
                         onAction: () async {
                           final peer = c.lanPeers[i];
+                          final hasPayload = c.queuedFiles.isNotEmpty ||
+                              c.draftText.trim().isNotEmpty;
+                          final isSaved =
+                              devices.any((d) => d.id == peer.deviceId);
+                          if (isSaved && !hasPayload) {
+                            widget.onJumpToSend();
+                            return;
+                          }
                           await c.pairOrSendLanPeer(peer);
-                          if (c.queuedFiles.isNotEmpty ||
-                              c.draftText.trim().isNotEmpty) {
+                          if (hasPayload) {
                             widget.onJumpToSend();
                           }
                         },
@@ -496,34 +503,40 @@ class _LanDiscoveredRow extends StatelessWidget {
             children: [
               Text(
                 peer.deviceName,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               Text(
-                '${peer.ipAddress} • Wi-Fi',
+                alreadySaved
+                    ? '${peer.ipAddress} • Wi-Fi • Сохранено'
+                    : '${peer.ipAddress} • Wi-Fi',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
         ),
         const SizedBox(width: 8),
-        ElevatedButton.icon(
-          onPressed: peer.port > 0 ? onAction : null,
-          icon: Icon(
-            hasPayload
-                ? Icons.send_rounded
-                : (alreadySaved
-                    ? Icons.sync_rounded
-                    : Icons.push_pin_outlined),
-            size: 17,
+        if (hasPayload)
+          ElevatedButton.icon(
+            onPressed: peer.port > 0 ? onAction : null,
+            icon: const Icon(Icons.send_rounded, size: 17),
+            label: const Text('Отправить'),
+          )
+        else if (alreadySaved)
+          OutlinedButton.icon(
+            onPressed: peer.port > 0 ? onAction : null,
+            icon: const Icon(Icons.north_east_rounded, size: 17),
+            label: const Text('Отправить...'),
+          )
+        else
+          ElevatedButton.icon(
+            onPressed: peer.port > 0 ? onAction : null,
+            icon: const Icon(Icons.push_pin_outlined, size: 17),
+            label: const Text('Добавить'),
           ),
-          label: Text(
-            hasPayload
-                ? 'Отправить'
-                : (alreadySaved ? 'Обновить' : 'Зафиксировать'),
-          ),
-        ),
       ],
     );
   }
@@ -562,6 +575,7 @@ class _PairedDeviceRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             CircleAvatar(
               backgroundColor:
@@ -576,60 +590,60 @@ class _PairedDeviceRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          device.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                      if (device.nameLocked) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.push_pin_rounded,
-                          size: 14,
-                          color: cs.primary,
-                        ),
-                      ],
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusColor.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          statusLabel,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: statusColor,
-                          ),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    device.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Последний контакт: $lastSeenText'
+                    'Контакт: $lastSeenText'
                     '${device.lastLanIp != null ? ' • ${device.lastLanIp}' : ''}',
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),
             ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                statusLabel,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: statusColor,
+                ),
+              ),
+            ),
+            if (device.nameLocked) ...[
+              const SizedBox(width: 6),
+              Icon(
+                Icons.push_pin_rounded,
+                size: 14,
+                color: cs.primary,
+              ),
+            ],
+            const Spacer(),
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: device.nameLocked
                   ? 'Имя зафиксировано (нажмите, чтобы открепить)'
                   : 'Зафиксировать имя',
@@ -643,25 +657,29 @@ class _PairedDeviceRow extends StatelessWidget {
               ),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: 'Переименовать',
               onPressed: onRename,
               icon: const Icon(Icons.edit_outlined, size: 20),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: 'Забыть устройство',
               onPressed: onForget,
-              icon: const Icon(Icons.delete_outline_rounded),
+              icon: const Icon(Icons.delete_outline_rounded, size: 20),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         ElevatedButton.icon(
           onPressed: onConnect,
           icon: Icon(
             isLanOnline ? Icons.wifi_rounded : Icons.link_rounded,
             size: 18,
           ),
-          label: Text(isLanOnline ? 'Отправить / Связать по Wi-Fi' : 'Подключиться'),
+          label: Text(
+            isLanOnline ? 'Отправить / Выбрать по Wi-Fi' : 'Подключиться',
+          ),
         ),
       ],
     );

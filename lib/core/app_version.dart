@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.2.0';
+const String luchAppVersion = '0.2.0a';
 const String luchSemver = '0.2.0';
-const int luchAppBuildNumber = 11;
+const int luchAppBuildNumber = 12;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -101,6 +101,16 @@ LuchPlatformDownload? luchDownloadForOsKey(String osKey) {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.2.0a',
+    buildNumber: 12,
+    date: '30.11.2026',
+    changes: [
+      'Добавлен таймаут (18 с) для установки WebRTC-канала, чтобы статус «Устанавливаем прямое соединение...» не висел бесконечно; устройства в одном Wi-Fi больше не запускают лишнее WebRTC-подключение при выборе без файлов.',
+      'Исправлена вёрстка списка сопряжённых устройств на Android: имя устройства больше не обрезается иконками до 2–3 букв.',
+      'В блоке поиска по Wi-Fi вместо непонятной кнопки «Обновить» для уже сохранённых устройств отображается кнопка «Отправить...» и статус «Сохранено» (для новых — «Добавить»).',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.2.0',
     buildNumber: 11,
