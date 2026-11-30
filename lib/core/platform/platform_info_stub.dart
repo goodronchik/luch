@@ -27,6 +27,15 @@ abstract final class PlatformInfo {
     required bool online,
     required int onlineCount,
   }) async {}
+  static Future<void> setForegroundTransferActive({
+    required bool active,
+    String title = '',
+    String body = '',
+  }) async {}
+  static Future<IncomingSharePayload?> readClipboardPayload() async => null;
+  static Future<void> hapticLight() async {}
+  static Future<void> hapticMedium() async {}
+  static Widget? buildFullscreenImage(String path) => null;
   static Widget? buildImagePreview(String path, {double size = 44}) => null;
   static Future<bool> openFolder(String path) async => false;
   static Future<String?> openFile(String path) async => 'Не поддерживается';

@@ -67,6 +67,42 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
   }
 
+  Future<void> _promptRenameDevice(
+    BuildContext context,
+    PairedDevice device,
+  ) async {
+    final textCtrl = TextEditingController(text: device.name);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Переименовать устройство'),
+        content: TextField(
+          controller: textCtrl,
+          autofocus: true,
+          maxLength: 40,
+          decoration: const InputDecoration(
+            labelText: 'Название устройства',
+          ),
+          onSubmitted: (v) => Navigator.of(dialogContext).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(textCtrl.text),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    textCtrl.dispose();
+    if (result != null && result.trim().isNotEmpty) {
+      await widget.controller.renameDevice(device.id, result);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -183,6 +219,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         c.connectToPairedDevice(devices[i]);
                         widget.onJumpToSend();
                       },
+                      onRename: () => _promptRenameDevice(context, devices[i]),
                       onForget: () => c.forgetDevice(devices[i].id),
                     ),
                   ],
@@ -324,6 +361,7 @@ class _PairedDeviceRow extends StatelessWidget {
     required this.isOnline,
     required this.lastSeenText,
     required this.onConnect,
+    required this.onRename,
     required this.onForget,
   });
 
@@ -331,6 +369,7 @@ class _PairedDeviceRow extends StatelessWidget {
   final bool isOnline;
   final String lastSeenText;
   final VoidCallback onConnect;
+  final VoidCallback onRename;
   final VoidCallback onForget;
 
   @override
@@ -401,6 +440,11 @@ class _PairedDeviceRow extends StatelessWidget {
               ),
             ),
             IconButton(
+              tooltip: 'Переименовать',
+              onPressed: onRename,
+              icon: const Icon(Icons.edit_outlined, size: 20),
+            ),
+            IconButton(
               tooltip: 'Забыть устройство',
               onPressed: onForget,
               icon: const Icon(Icons.delete_outline_rounded),
@@ -453,7 +497,18 @@ class _HistoryRow extends StatelessWidget {
         child: Row(
           children: [
             if (preview != null)
-              preview
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => showImagePreviewDialog(
+                  context,
+                  title: entry.fileName,
+                  path: entry.localPath!,
+                  onOpenFile: onTapOpen,
+                  onOpenFolder: onTapOpenFolder,
+                  onShare: onTapShare,
+                ),
+                child: preview,
+              )
             else
               CircleAvatar(
                 backgroundColor: color.withValues(alpha: 0.14),

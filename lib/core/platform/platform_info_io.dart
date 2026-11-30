@@ -139,6 +139,63 @@ abstract final class PlatformInfo {
     } catch (_) {}
   }
 
+  static Future<void> setForegroundTransferActive({
+    required bool active,
+    String title = 'Передача «Луч»',
+    String body = 'Выполняется передача данных...',
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _deepLinkChannel.invokeMethod<bool>('setForegroundTransfer', {
+        'active': active,
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {}
+  }
+
+  static Future<IncomingSharePayload?> readClipboardPayload() async {
+    if (Platform.isMacOS) {
+      try {
+        final raw = await _deepLinkChannel
+            .invokeMapMethod<String, dynamic>('readClipboard');
+        final parsed = _parseShareMap(raw);
+        if (parsed != null && !parsed.isEmpty) return parsed;
+      } catch (_) {}
+    }
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim() ?? '';
+      if (text.isNotEmpty) return IncomingSharePayload(text: text);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> hapticLight() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    try {
+      await HapticFeedback.lightImpact();
+    } catch (_) {}
+  }
+
+  static Future<void> hapticMedium() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    try {
+      await HapticFeedback.mediumImpact();
+    } catch (_) {}
+  }
+
+  static Widget? buildFullscreenImage(String path) {
+    if (path.isEmpty) return null;
+    final file = File(path);
+    if (!file.existsSync()) return null;
+    return Image.file(
+      file,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+
   static Widget? buildImagePreview(String path, {double size = 44}) {
     if (path.isEmpty) return null;
     final lower = path.toLowerCase();

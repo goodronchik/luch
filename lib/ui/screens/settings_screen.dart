@@ -1,10 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_version.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/storage/paired_devices_store.dart';
 import '../../state/luch_controller.dart';
+import '../theme/app_theme.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -251,9 +253,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
             leading: const Icon(Icons.info_outline_rounded),
             title: const Text('О приложении «Луч»'),
             subtitle: Text(
-              'Версия сборки: $luchAppVersion (build $luchAppBuildNumber)',
+              c.availableUpdateVersion != null
+                  ? 'Версия сборки: $luchAppVersion (build $luchAppBuildNumber) • Доступна v${c.availableUpdateVersion}'
+                  : 'Версия сборки: $luchAppVersion (build $luchAppBuildNumber)',
             ),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: c.availableUpdateVersion != null
+                ? Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.success.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'Обновление',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.success,
+                      ),
+                    ),
+                  )
+                : const Icon(Icons.chevron_right_rounded),
             onTap: () => _showAboutReleasesDialog(context),
           ),
         ),
@@ -263,76 +284,123 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _showAboutReleasesDialog(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final c = widget.controller;
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.asset(
-                  'assets/images/luch_icon.png',
-                  width: 34,
-                  height: 34,
-                  fit: BoxFit.cover,
+        return AnimatedBuilder(
+          animation: c,
+          builder: (_, _) => AlertDialog(
+            title: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/images/luch_icon.png',
+                    width: 34,
+                    height: 34,
+                    fit: BoxFit.cover,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'О приложении «Луч»',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Версия $luchAppVersion (build $luchAppBuildNumber)',
+                        style: Theme.of(dialogContext).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'О приложении «Луч»',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                    if (c.updateStatusMessage != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: (c.availableUpdateVersion != null
+                                  ? AppTheme.success
+                                  : cs.primary)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                c.updateStatusMessage!,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            if (c.availableUpdateVersion != null)
+                              TextButton(
+                                onPressed: () => launchUrl(
+                                  Uri.parse(
+                                      'https://github.com/goodronchik/luch'),
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                                child: const Text('Скачать'),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                     Text(
-                      'Версия $luchAppVersion (build $luchAppBuildNumber)',
-                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                      'История релизов',
+                      style: Theme.of(dialogContext)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
+                    const SizedBox(height: 12),
+                    for (var i = 0; i < luchReleaseHistory.length; i++) ...[
+                      if (i > 0) const Divider(height: 22),
+                      _ReleaseNoteCard(
+                        note: luchReleaseHistory[i],
+                        isCurrent: i == 0,
+                        accentColor: cs.primary,
+                      ),
+                    ],
                   ],
                 ),
               ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: c.checkingUpdates
+                    ? null
+                    : () => c.checkForUpdates(silent: false),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(c.checkingUpdates
+                    ? 'Проверка...'
+                    : 'Проверить обновления'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Закрыть'),
+              ),
             ],
           ),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'История релизов',
-                    style: Theme.of(dialogContext)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 12),
-                  for (var i = 0; i < luchReleaseHistory.length; i++) ...[
-                    if (i > 0) const Divider(height: 22),
-                    _ReleaseNoteCard(
-                      note: luchReleaseHistory[i],
-                      isCurrent: i == 0,
-                      accentColor: cs.primary,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Закрыть'),
-            ),
-          ],
         );
       },
     );

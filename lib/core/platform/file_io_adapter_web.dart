@@ -158,3 +158,8 @@ Future<List<OutgoingFileSource>> sourcesFromFilePaths(
   List<String> paths,
 ) async =>
     const [];
+
+Future<List<OutgoingFileSource>> sourcesFromDirectoryPath(
+  String dirPath,
+) async =>
+    const [];

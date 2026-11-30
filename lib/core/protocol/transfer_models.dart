@@ -262,6 +262,37 @@ class TransferHistoryEntry {
   final bool success;
   final String? localPath;
   final String? errorMessage;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fileName': fileName,
+        'sizeBytes': sizeBytes,
+        'direction': direction.name,
+        'peerName': peerName,
+        'timestampMs': timestamp.millisecondsSinceEpoch,
+        'success': success,
+        if (localPath != null) 'localPath': localPath,
+        if (errorMessage != null) 'errorMessage': errorMessage,
+      };
+
+  factory TransferHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final dirRaw = json['direction'] as String? ?? 'received';
+    return TransferHistoryEntry(
+      id: json['id'] as String? ?? '',
+      fileName: json['fileName'] as String? ?? 'file',
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      direction: dirRaw == TransferDirection.sent.name
+          ? TransferDirection.sent
+          : TransferDirection.received,
+      peerName: json['peerName'] as String? ?? 'Устройство',
+      timestamp: DateTime.fromMillisecondsSinceEpoch(
+        (json['timestampMs'] as num?)?.toInt() ?? 0,
+      ),
+      success: json['success'] as bool? ?? false,
+      localPath: json['localPath'] as String?,
+      errorMessage: json['errorMessage'] as String?,
+    );
+  }
 }
 
 /// Strips directory traversal, control chars, and invalid Windows filename chars.

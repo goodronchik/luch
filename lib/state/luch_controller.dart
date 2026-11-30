@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import '../core/app_version.dart';
 import '../core/platform/file_io_adapter.dart';
 import '../core/platform/local_lan_bridge.dart';
 import '../core/platform/platform_info.dart';
@@ -92,6 +93,10 @@ class LuchController extends ChangeNotifier {
   int _switchToReceiveTick = 0;
   int _switchToSendTick = 0;
   final Map<String, bool> _onlinePairs = {};
+  String? _availableUpdateVersion;
+  int? _availableUpdateBuild;
+  String? _updateStatusMessage;
+  bool _checkingUpdates = false;
 
   // Queued files & transfers & history
   final List<OutgoingFileSource> _queuedFiles = [];
@@ -132,6 +137,10 @@ class LuchController extends ChangeNotifier {
       _presenceStatus == 'online' && (_onlinePairs[device.pairId] ?? false);
   int get onlineDevicesCount =>
       _devices.where((d) => isDeviceOnline(d)).length;
+  String? get availableUpdateVersion => _availableUpdateVersion;
+  int? get availableUpdateBuild => _availableUpdateBuild;
+  String? get updateStatusMessage => _updateStatusMessage;
+  bool get checkingUpdates => _checkingUpdates;
   TransferManifest? get pendingOffer => _pendingOffer;
   String? get incomingText => _incomingText;
   String? get statusError => _statusError;
@@ -168,6 +177,12 @@ class LuchController extends ChangeNotifier {
     );
     _settings = loaded.settings;
     _devices = loaded.devices;
+    try {
+      final savedHistory = await _prefsStore.loadHistory();
+      _history
+        ..clear()
+        ..addAll(savedHistory);
+    } catch (_) {}
     try {
       _defaultSaveDir =
           await PlatformFileStorage.resolveDefaultSaveDirectoryPath();
@@ -222,6 +237,7 @@ class LuchController extends ChangeNotifier {
 
     notifyListeners();
     unawaited(loadServerConfig(force: true));
+    unawaited(checkForUpdates(silent: true));
 
     // If opened via Android App Link / Web URL `#p=<secret>` / `luch://`, switch to Receive and auto-connect.
     final initialLink =
@@ -327,6 +343,66 @@ class LuchController extends ChangeNotifier {
       clean = clean.substring(0, clean.length - 1);
     }
     return clean;
+  }
+
+  Future<void> renameDevice(String id, String newName) async {
+    final clean = newName.trim().sliceSafe(40);
+    if (clean.isEmpty) return;
+    final idx = _devices.indexWhere((d) => d.id == id);
+    if (idx < 0) return;
+    final old = _devices[idx];
+    _devices[idx] = PairedDevice(
+      id: old.id,
+      name: clean,
+      secret: old.secret,
+      pairId: old.pairId,
+      lastSeenMs: old.lastSeenMs,
+    );
+    await _prefsStore.saveDevices(_devices);
+    notifyListeners();
+  }
+
+  Future<void> checkForUpdates({bool silent = false}) async {
+    if (_checkingUpdates) return;
+    _checkingUpdates = true;
+    if (!silent) {
+      _updateStatusMessage = 'Проверяем обновления...';
+      notifyListeners();
+    }
+    try {
+      final uri = Uri.parse('${_settings.serverOrigin}/version.json');
+      final res = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body);
+        if (json is Map<String, dynamic>) {
+          final remoteVer = json['version']?.toString() ?? '';
+          final remoteBuild =
+              int.tryParse(json['build_number']?.toString() ?? '');
+          if (remoteBuild != null && remoteBuild > luchAppBuildNumber) {
+            _availableUpdateVersion = remoteVer.isNotEmpty ? remoteVer : null;
+            _availableUpdateBuild = remoteBuild;
+            _updateStatusMessage =
+                'Доступна новая версия $remoteVer (build $remoteBuild)';
+          } else {
+            _availableUpdateVersion = null;
+            _availableUpdateBuild = null;
+            if (!silent) {
+              _updateStatusMessage =
+                  'У вас актуальная версия ($luchAppVersion)';
+            }
+          }
+        }
+      } else if (!silent) {
+        _updateStatusMessage = 'Не удалось проверить обновления';
+      }
+    } catch (_) {
+      if (!silent) {
+        _updateStatusMessage = 'Нет связи с сервером обновлений';
+      }
+    } finally {
+      _checkingUpdates = false;
+      notifyListeners();
+    }
   }
 
   Future<void> forgetDevice(String id) async {
@@ -517,7 +593,55 @@ class LuchController extends ChangeNotifier {
 
   void clearHistory() {
     _history.clear();
+    unawaited(_prefsStore.saveHistory(_history));
     notifyListeners();
+  }
+
+  Future<void> addDirectoryPath(String dirPath) async {
+    final sources = await PlatformFileStorage.sourcesFromDirectoryPath(dirPath);
+    if (sources.isEmpty) {
+      _notice = 'В выбранной папке не найдено файлов';
+      notifyListeners();
+      return;
+    }
+    await addOutgoingSources(sources);
+  }
+
+  Future<String?> pasteFromClipboard() async {
+    final payload = await PlatformInfo.readClipboardPayload();
+    if (payload == null || payload.isEmpty) {
+      return 'Буфер обмена пуст';
+    }
+    if (payload.paths.isNotEmpty) {
+      final sources =
+          await PlatformFileStorage.sourcesFromFilePaths(payload.paths);
+      if (sources.isNotEmpty) {
+        _sendMode = SendContentMode.files;
+        await addOutgoingSources(sources);
+        return 'Добавлено из буфера: ${sources.length} файл.';
+      }
+    }
+    if (payload.text != null && payload.text!.trim().isNotEmpty) {
+      _sendMode = SendContentMode.text;
+      _draftText = payload.text!.trim();
+      notifyListeners();
+      return 'Текст вставлен из буфера';
+    }
+    return 'Буфер обмена пуст';
+  }
+
+  Future<void> sendDropFilesToDevice(
+    List<dynamic> dropFiles,
+    PairedDevice device,
+  ) async {
+    final sources = await PlatformFileStorage.sourcesFromDropFiles(dropFiles);
+    if (sources.isEmpty) return;
+    _sendMode = SendContentMode.files;
+    _queuedFiles
+      ..clear()
+      ..addAll(sources);
+    notifyListeners();
+    await connectToPairedDevice(device);
   }
 
   Future<void> _startHostRoom() async {
@@ -727,14 +851,16 @@ class LuchController extends ChangeNotifier {
         },
         onProgress: _handleProgress,
         onFinished: (results, cancelled) {
-          for (final entry in results) {
-            _history.insert(0, entry);
+          unawaited(PlatformInfo.setForegroundTransferActive(active: false));
+          if (results.isNotEmpty) {
+            _appendHistoryEntries(results);
           }
           if (cancelled) {
             _phase = WebRtcPhase.connected;
             _notice = 'Передача отменена';
           } else {
             _phase = WebRtcPhase.done;
+            unawaited(PlatformInfo.hapticLight());
             final receivedOk = results
                 .where((r) =>
                     r.direction == TransferDirection.received && r.success)
@@ -753,8 +879,7 @@ class LuchController extends ChangeNotifier {
         },
         onText: (text) {
           _incomingText = text;
-          _history.insert(
-            0,
+          _appendHistoryEntries([
             TransferHistoryEntry(
               id: 'txt_${DateTime.now().microsecondsSinceEpoch}',
               fileName: 'Текст (${text.length} симв.)',
@@ -764,7 +889,8 @@ class LuchController extends ChangeNotifier {
               timestamp: DateTime.now(),
               success: true,
             ),
-          );
+          ]);
+          unawaited(PlatformInfo.hapticLight());
           if (_settings.autoCopyText) {
             unawaited(
               Clipboard.setData(ClipboardData(text: text)).catchError((_) {}),
@@ -786,6 +912,7 @@ class LuchController extends ChangeNotifier {
           notifyListeners();
         },
         onError: (err) {
+          unawaited(PlatformInfo.setForegroundTransferActive(active: false));
           _phase = WebRtcPhase.error;
           _statusError = err.toString();
           notifyListeners();
@@ -810,10 +937,18 @@ class LuchController extends ChangeNotifier {
 
   Future<void> acceptIncomingOffer() async {
     final session = _transfer;
-    if (session == null || _pendingOffer == null) return;
+    final offer = _pendingOffer;
+    if (session == null || offer == null) return;
     _pendingOffer = null;
     _phase = WebRtcPhase.transferring;
     notifyListeners();
+    unawaited(
+      PlatformInfo.setForegroundTransferActive(
+        active: true,
+        title: 'Приём файлов от ${offer.senderName}',
+        body: 'Файлов: ${offer.entries.length}',
+      ),
+    );
     await session.acceptOffer();
   }
 
@@ -830,9 +965,17 @@ class LuchController extends ChangeNotifier {
     _phase = WebRtcPhase.transferring;
     _statusError = null;
     notifyListeners();
+    unawaited(
+      PlatformInfo.setForegroundTransferActive(
+        active: true,
+        title: 'Отправка файлов',
+        body: 'Файлов: ${files.length}',
+      ),
+    );
     try {
       await session.sendFiles(files);
     } catch (e) {
+      unawaited(PlatformInfo.setForegroundTransferActive(active: false));
       _phase = WebRtcPhase.error;
       _statusError = e.toString();
       notifyListeners();
@@ -847,8 +990,7 @@ class LuchController extends ChangeNotifier {
     notifyListeners();
     try {
       await session.sendText(text);
-      _history.insert(
-        0,
+      _appendHistoryEntries([
         TransferHistoryEntry(
           id: 'txt_${DateTime.now().microsecondsSinceEpoch}',
           fileName: 'Текст (${text.trim().length} симв.)',
@@ -858,7 +1000,8 @@ class LuchController extends ChangeNotifier {
           timestamp: DateTime.now(),
           success: true,
         ),
-      );
+      ]);
+      unawaited(PlatformInfo.hapticLight());
       _phase = WebRtcPhase.done;
       _notice = 'Текст доставлен';
     } catch (e) {
@@ -881,11 +1024,13 @@ class LuchController extends ChangeNotifier {
       _phase = WebRtcPhase.error;
       _statusError = reason;
     } else if (_phase == WebRtcPhase.done) {
-      _phase = WebRtcPhase.idle;
+      unawaited(PlatformInfo.setForegroundTransferActive(active: false));
+    _phase = WebRtcPhase.idle;
       _notice = 'Второе устройство отключилось';
       _peerName = null;
     } else {
-      _phase = WebRtcPhase.idle;
+      unawaited(PlatformInfo.setForegroundTransferActive(active: false));
+    _phase = WebRtcPhase.idle;
       _notice = reason;
       _peerName = null;
     }
@@ -1068,7 +1213,8 @@ class LuchController extends ChangeNotifier {
     _outgoingCallTimer?.cancel();
     _outgoingCallId = null;
     if (!accepted) {
-      _phase = WebRtcPhase.idle;
+      unawaited(PlatformInfo.setForegroundTransferActive(active: false));
+    _phase = WebRtcPhase.idle;
       _notice = reason ?? 'Вызов отклонён';
       notifyListeners();
       return;
@@ -1116,6 +1262,7 @@ class LuchController extends ChangeNotifier {
     _expiresAtMs = null;
     _peerName = null;
     _signalingStatus = 'offline';
+    unawaited(PlatformInfo.setForegroundTransferActive(active: false));
     _phase = WebRtcPhase.idle;
 
     final t = _transfer;
@@ -1282,8 +1429,18 @@ class LuchController extends ChangeNotifier {
   }
 
   void _handleHistory(TransferHistoryEntry entry) {
-    _history.insert(0, entry);
+    _appendHistoryEntries([entry]);
     notifyListeners();
+  }
+
+  void _appendHistoryEntries(Iterable<TransferHistoryEntry> entries) {
+    for (final entry in entries) {
+      _history.insert(0, entry);
+    }
+    if (_history.length > 100) {
+      _history.removeRange(100, _history.length);
+    }
+    unawaited(_prefsStore.saveHistory(_history));
   }
 
   bool _disposed = false;

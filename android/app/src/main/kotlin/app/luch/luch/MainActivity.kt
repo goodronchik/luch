@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "app.luch.luch/deep_link"
         private const val NOTIF_CHANNEL_ID = "luch_transfers"
+        private const val SHARE_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     }
 
     private var methodChannel: MethodChannel? = null
@@ -35,6 +36,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cleanOldShareCache()
         initialLink = extractLink(intent)
         initialShare = extractShare(intent)
     }
@@ -68,6 +70,13 @@ class MainActivity : FlutterActivity() {
                     showNotification(title, body)
                     result.success(true)
                 }
+                "setForegroundTransfer" -> {
+                    val active = call.argument<Boolean>("active") ?: false
+                    val title = call.argument<String>("title") ?: "Передача «Луч»"
+                    val body = call.argument<String>("body") ?: "Идёт обмен данными..."
+                    updateForegroundTransferService(active, title, body)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -93,6 +102,40 @@ class MainActivity : FlutterActivity() {
             } else {
                 initialShare = share
             }
+        }
+    }
+
+    private fun cleanOldShareCache() {
+        try {
+            val dir = File(cacheDir, "shared_incoming")
+            if (!dir.exists() || !dir.isDirectory) return
+            val cutoff = System.currentTimeMillis() - SHARE_CACHE_TTL_MS
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() < cutoff) {
+                    file.delete()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateForegroundTransferService(active: Boolean, title: String, body: String) {
+        try {
+            val svcIntent = Intent(this, TransferForegroundService::class.java)
+            if (!active) {
+                svcIntent.action = TransferForegroundService.ACTION_STOP
+                startService(svcIntent)
+                return
+            }
+            svcIntent.action = TransferForegroundService.ACTION_START
+            svcIntent.putExtra(TransferForegroundService.EXTRA_TITLE, title)
+            svcIntent.putExtra(TransferForegroundService.EXTRA_BODY, body)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svcIntent)
+            } else {
+                startService(svcIntent)
+            }
+        } catch (_: Exception) {
         }
     }
 

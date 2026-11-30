@@ -62,10 +62,41 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
         let args = call.arguments as? [String: Any]
         let path = args?["path"] as? String ?? ""
         result(self.shareFile(path: path))
+      case "readClipboard":
+        result(self.readClipboardPayload())
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private func readClipboardPayload() -> [String: Any] {
+    let pb = NSPasteboard.general
+    if let urls = pb.readObjects(forClasses: [NSURL.self], options: [
+      .urlReadingFileURLsOnly: true
+    ]) as? [URL], !urls.isEmpty {
+      let paths = urls.map { $0.path }
+      return ["paths": paths]
+    }
+
+    if let tiffData = pb.data(forType: .tiff) ?? pb.data(forType: .png),
+       let bitmap = NSBitmapImageRep(data: tiffData),
+       let pngData = bitmap.representation(using: .png, properties: [:]) {
+      let tempDir = URL(fileURLWithPath: NSTemporaryDirectory())
+      let formatter = DateFormatter()
+      formatter.dateFormat = "yyyyMMdd_HHmmss"
+      let fileName = "clipboard_\(formatter.string(from: Date())).png"
+      let target = tempDir.appendingPathComponent(fileName)
+      if (try? pngData.write(to: target)) != nil {
+        return ["paths": [target.path]]
+      }
+    }
+
+    if let str = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !str.isEmpty {
+      return ["text": str]
+    }
+    return [:]
   }
 
   private func shareFile(path: String) -> Bool {

@@ -1,5 +1,93 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/platform_info.dart';
+
+/// Opens a fullscreen zoomable photo preview modal when [path] is an image.
+void showImagePreviewDialog(
+  BuildContext context, {
+  required String title,
+  required String path,
+  VoidCallback? onOpenFile,
+  VoidCallback? onOpenFolder,
+  VoidCallback? onShare,
+}) {
+  final imageWidget = PlatformInfo.buildFullscreenImage(path);
+  if (imageWidget == null) {
+    onOpenFile?.call();
+    return;
+  }
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 680),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                    if (PlatformInfo.supportsNativeShareFile &&
+                        onShare != null)
+                      IconButton(
+                        tooltip: 'Поделиться',
+                        icon: const Icon(Icons.share_rounded),
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          onShare();
+                        },
+                      ),
+                    if (onOpenFolder != null)
+                      IconButton(
+                        tooltip: 'Открыть папку',
+                        icon: const Icon(Icons.folder_open_rounded),
+                        onPressed: () {
+                          Navigator.of(dialogContext).pop();
+                          onOpenFolder();
+                        },
+                      ),
+                    IconButton(
+                      tooltip: 'Закрыть',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: Container(
+                  width: double.infinity,
+                  color: Colors.black.withValues(alpha: 0.28),
+                  child: InteractiveViewer(
+                    minScale: 0.8,
+                    maxScale: 4.5,
+                    child: Center(child: imageWidget),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// Chooses an appropriate icon for a paired device name (`Android`, `MacBook`, `Web`, etc.).
 IconData deviceIconForName(String name) {
   final lower = name.toLowerCase();

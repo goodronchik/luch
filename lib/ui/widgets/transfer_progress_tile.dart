@@ -58,7 +58,21 @@ class TransferProgressTile extends StatelessWidget {
               Row(
                 children: [
                   if (preview != null)
-                    preview
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => showImagePreviewDialog(
+                        context,
+                        title: progress.fileName,
+                        path: progress.savedPath!,
+                        onOpenFile: onTapOpen,
+                        onOpenFolder: onTapOpenFolder,
+                        onShare: onTapShare,
+                      ),
+                      child: Tooltip(
+                        message: 'Просмотр фото',
+                        child: preview,
+                      ),
+                    )
                   else
                     Container(
                       width: 34,

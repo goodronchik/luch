@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../protocol/transfer_models.dart';
 import '../webrtc/pairing.dart';
 
 enum AppThemePreference { system, dark, light }
@@ -100,6 +101,7 @@ class LuchPreferencesStore {
   static const _keyTheme = 'luch.theme';
   static const _keySaveDir = 'luch.saveDir';
   static const _keyDevices = 'luch.devices';
+  static const _keyHistory = 'luch.history';
 
   Future<({LuchSettings settings, List<PairedDevice> devices})> load({
     required String defaultDeviceName,
@@ -179,5 +181,29 @@ class LuchPreferencesStore {
       _keyDevices,
       jsonEncode(devices.map((d) => d.toJson()).toList()),
     );
+  }
+
+  Future<List<TransferHistoryEntry>> loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyHistory);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(TransferHistoryEntry.fromJson)
+          .where((e) => e.id.isNotEmpty)
+          .take(100)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveHistory(List<TransferHistoryEntry> entries) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = entries.take(100).map((e) => e.toJson()).toList();
+    await prefs.setString(_keyHistory, jsonEncode(trimmed));
   }
 }

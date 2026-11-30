@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luch/core/app_version.dart';
+import 'package:luch/core/platform/file_io_adapter.dart';
 import 'package:luch/core/protocol/transfer_models.dart';
+import 'package:luch/core/storage/paired_devices_store.dart';
 import 'package:luch/main.dart';
 import 'package:luch/state/luch_controller.dart';
 import 'package:luch/ui/screens/home_screen.dart';
@@ -126,5 +130,43 @@ void main() {
     expect(fileIconForName('app-release.apk'), Icons.apps_rounded);
     expect(formatEta(10 * 1024 * 1024, 1024 * 1024), '~10 сек');
     controller.dispose();
+  });
+
+  test('History persists across LuchPreferencesStore saves and directory scan preserves paths',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = LuchPreferencesStore();
+    final now = DateTime.fromMillisecondsSinceEpoch(1795900000000);
+    await store.saveHistory([
+      TransferHistoryEntry(
+        id: 'h1',
+        fileName: 'report.pdf',
+        sizeBytes: 4096,
+        direction: TransferDirection.received,
+        peerName: 'MacBook',
+        timestamp: now,
+        success: true,
+        localPath: '/tmp/report.pdf',
+      ),
+    ]);
+    final loaded = await store.loadHistory();
+    expect(loaded.length, 1);
+    expect(loaded.first.fileName, 'report.pdf');
+    expect(loaded.first.localPath, '/tmp/report.pdf');
+
+    final tmpDir = await Directory.systemTemp.createTemp('luch_dir_test_');
+    try {
+      final sub = Directory('${tmpDir.path}/photos')..createSync();
+      File('${tmpDir.path}/readme.txt').writeAsStringSync('hi');
+      File('${sub.path}/img.png').writeAsBytesSync([1, 2, 3]);
+
+      final sources = await PlatformFileStorage.sourcesFromDirectoryPath(tmpDir.path);
+      final rels = sources.map((s) => s.relativePath).toSet();
+      expect(sources.length, 2);
+      expect(rels.any((r) => r != null && r.endsWith('/readme.txt')), isTrue);
+      expect(rels.any((r) => r != null && r.endsWith('/photos/img.png')), isTrue);
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
   });
 }

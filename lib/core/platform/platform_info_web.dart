@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
@@ -78,6 +79,34 @@ abstract final class PlatformInfo {
     required bool online,
     required int onlineCount,
   }) async {}
+
+  static Future<void> setForegroundTransferActive({
+    required bool active,
+    String title = '',
+    String body = '',
+  }) async {}
+
+  static Future<IncomingSharePayload?> readClipboardPayload() async {
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim() ?? '';
+      if (text.isNotEmpty) return IncomingSharePayload(text: text);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> hapticLight() async {}
+  static Future<void> hapticMedium() async {}
+
+  static Widget? buildFullscreenImage(String path) {
+    final bytes = web_io.getCachedWebFileBytes(path);
+    if (bytes == null) return null;
+    return Image.memory(
+      bytes,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
 
   static Widget? buildImagePreview(String path, {double size = 44}) {
     final bytes = web_io.getCachedWebFileBytes(path);

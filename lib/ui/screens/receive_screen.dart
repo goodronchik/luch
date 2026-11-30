@@ -37,6 +37,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
       MaterialPageRoute(builder: (_) => const QrScannerSheet()),
     );
     if (result != null && result.isNotEmpty) {
+      await PlatformInfo.hapticMedium();
       _inputController.clear();
       await widget.controller.connectWithInput(result);
     }
@@ -53,6 +54,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
       );
       return;
     }
+    await PlatformInfo.hapticMedium();
     _inputController.clear();
     await widget.controller.connectWithInput(decoded);
   }

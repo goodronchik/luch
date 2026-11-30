@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.1.0';
-const String luchSemver = '0.1.0';
-const int luchAppBuildNumber = 5;
+const String luchAppVersion = '0.1.1';
+const String luchSemver = '0.1.1';
+const int luchAppBuildNumber = 6;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -24,6 +24,19 @@ class LuchReleaseNote {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.1.1',
+    buildNumber: 6,
+    date: '30.11.2026',
+    changes: [
+      'История передач сохраняется между запусками приложения (до 100 записей).',
+      'Отправка папок целиком с сохранением структуры подпапок (через выбор папки и Drag & Drop на десктопе).',
+      'Перетаскивание файлов мышкой прямо на нужное сопряжённое устройство для мгновенной отправки и вставка скриншотов/файлов из буфера по Cmd+V / Ctrl+V.',
+      'Полноэкранный просмотр принятых фото с масштабированием и виброотклик на телефоне при сканировании QR и завершении передачи.',
+      'Фоновый сервис Android (Foreground Service) для стабильной передачи больших файлов при сворачивании + автоочистка старого кэша шаринга.',
+      'Системный трей Windows со сворачиванием при закрытии окна, ручное переименование сопряжённых устройств, автопроверка обновлений и подготовка Universal Links для iOS.',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.1.0',
     buildNumber: 5,

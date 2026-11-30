@@ -16,6 +16,7 @@ class _DiskOutgoingFileSource implements OutgoingFileSource {
     required this.size,
     required this.filePath,
     this.mimeType,
+    this.relativePath,
   });
 
   @override
@@ -28,7 +29,7 @@ class _DiskOutgoingFileSource implements OutgoingFileSource {
   @override
   final String? mimeType;
   @override
-  String? get relativePath => null;
+  final String? relativePath;
 
   @override
   String? get displayPath => filePath;
@@ -157,6 +158,34 @@ Future<List<OutgoingFileSource>> sourcesFromPlatformFiles(
   return out;
 }
 
+Future<List<OutgoingFileSource>> sourcesFromDirectoryPath(
+  String dirPath,
+) async {
+  final rootDir = Directory(dirPath);
+  if (!await rootDir.exists()) return const [];
+  final rootName = sanitizeFileName(p.basename(dirPath));
+  final out = <OutgoingFileSource>[];
+  await for (final entity in rootDir.list(recursive: true, followLinks: false)) {
+    if (entity is! File) continue;
+    final name = p.basename(entity.path);
+    if (name == '.DS_Store' || name == 'Thumbs.db') continue;
+    final size = await entity.length();
+    final rel = p.relative(entity.path, from: rootDir.path);
+    final posixRel = p.posix.joinAll(p.split(rel));
+    out.add(
+      _DiskOutgoingFileSource(
+        id: 'dir_${DateTime.now().microsecondsSinceEpoch}_${out.length}',
+        name: name,
+        size: size,
+        filePath: entity.path,
+        mimeType: guessMimeType(name),
+        relativePath: '$rootName/$posixRel',
+      ),
+    );
+  }
+  return out;
+}
+
 Future<List<OutgoingFileSource>> sourcesFromDropFiles(
   List<dynamic> dropFiles,
 ) async {
@@ -165,6 +194,10 @@ Future<List<OutgoingFileSource>> sourcesFromDropFiles(
     final dynamic dyn = item;
     final String? path = dyn.path as String?;
     if (path == null) continue;
+    if (FileSystemEntity.isDirectorySync(path)) {
+      out.addAll(await sourcesFromDirectoryPath(path));
+      continue;
+    }
     final f = File(path);
     if (!await f.exists()) continue;
     final size = await f.length();
@@ -187,6 +220,10 @@ Future<List<OutgoingFileSource>> sourcesFromFilePaths(
 ) async {
   final out = <OutgoingFileSource>[];
   for (final path in paths) {
+    if (FileSystemEntity.isDirectorySync(path)) {
+      out.addAll(await sourcesFromDirectoryPath(path));
+      continue;
+    }
     final f = File(path);
     if (!await f.exists()) continue;
     final size = await f.length();

@@ -48,4 +48,9 @@ abstract final class PlatformFileStorage {
     List<String> paths,
   ) =>
       impl.sourcesFromFilePaths(paths);
+
+  static Future<List<OutgoingFileSource>> sourcesFromDirectoryPath(
+    String dirPath,
+  ) =>
+      impl.sourcesFromDirectoryPath(dirPath);
 }

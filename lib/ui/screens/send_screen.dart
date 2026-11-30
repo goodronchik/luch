@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -44,6 +46,23 @@ class _SendScreenState extends State<SendScreen> {
     }
   }
 
+  Future<void> _pickFolder() async {
+    final uri = await FilePicker.pickDirectory(
+      dialogTitle: 'Выберите папку для отправки',
+    );
+    if (uri == null) return;
+    final dirPath = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+    if (dirPath.isEmpty) return;
+    await widget.controller.addDirectoryPath(dirPath);
+  }
+
+  Future<void> _pasteClipboardIntoSend() async {
+    final msg = await widget.controller.pasteFromClipboard();
+    if (msg != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
   Future<void> _pasteFromClipboard({required bool sendImmediately}) async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text?.trim() ?? '';
@@ -77,7 +96,16 @@ class _SendScreenState extends State<SendScreen> {
       _textController.text = c.draftText;
     }
 
-    return ListView(
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyV, meta: true): () =>
+            unawaited(_pasteClipboardIntoSend()),
+        const SingleActivator(LogicalKeyboardKey.keyV, control: true): () =>
+            unawaited(_pasteClipboardIntoSend()),
+      },
+      child: Focus(
+        autofocus: false,
+        child: ListView(
       padding: const EdgeInsets.all(20),
       children: [
         if (c.phase == WebRtcPhase.waiting && c.activePairUrl != null) ...[
@@ -208,6 +236,18 @@ class _SendScreenState extends State<SendScreen> {
                           icon: const Icon(Icons.add_rounded),
                           label: const Text('Выбрать файлы'),
                         ),
+                        if (!PlatformInfo.isWeb)
+                          OutlinedButton.icon(
+                            onPressed: _pickFolder,
+                            icon: const Icon(Icons.create_new_folder_outlined),
+                            label: const Text('Выбрать папку'),
+                          ),
+                        if (PlatformInfo.isDesktopNative)
+                          OutlinedButton.icon(
+                            onPressed: _pasteClipboardIntoSend,
+                            icon: const Icon(Icons.content_paste_rounded),
+                            label: const Text('Из буфера'),
+                          ),
                         if (files.isNotEmpty)
                           FilledButton.tonalIcon(
                             onPressed: c.startWebRtcSendFiles,
@@ -298,6 +338,7 @@ class _SendScreenState extends State<SendScreen> {
                   (c.sendMode == SendContentMode.text &&
                       c.draftText.trim().isNotEmpty),
               onTapDevice: c.connectToPairedDevice,
+              onDropToDevice: c.sendDropFilesToDevice,
             ),
           ],
         ],
@@ -355,7 +396,11 @@ class _SendScreenState extends State<SendScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    subtitle: Text(formatBytes(files[i].size)),
+                    subtitle: Text(
+                      files[i].relativePath != null
+                          ? '${files[i].relativePath} • ${formatBytes(files[i].size)}'
+                          : formatBytes(files[i].size),
+                    ),
                     trailing: IconButton(
                       tooltip: 'Удалить',
                       icon: const Icon(Icons.close_rounded),
@@ -384,6 +429,8 @@ class _SendScreenState extends State<SendScreen> {
           for (final item in sendProgress) TransferProgressTile(progress: item),
         ],
       ],
+        ),
+      ),
     );
   }
 }
@@ -548,12 +595,15 @@ class _QuickSendDevicesBar extends StatelessWidget {
     required this.isOnline,
     required this.hasPayload,
     required this.onTapDevice,
+    required this.onDropToDevice,
   });
 
   final List<PairedDevice> devices;
   final bool Function(PairedDevice device) isOnline;
   final bool hasPayload;
   final ValueChanged<PairedDevice> onTapDevice;
+  final Future<void> Function(List<dynamic> files, PairedDevice device)
+      onDropToDevice;
 
   @override
   Widget build(BuildContext context) {
@@ -573,7 +623,9 @@ class _QuickSendDevicesBar extends StatelessWidget {
                   child: Text(
                     hasPayload
                         ? 'Отправить сразу на устройство'
-                        : 'Быстрое подключение к своим устройствам',
+                        : PlatformInfo.isDesktopNative || PlatformInfo.isWeb
+                            ? 'Быстрое подключение (или перетащите файл на устройство)'
+                            : 'Быстрое подключение к своим устройствам',
                     style: Theme.of(context)
                         .textTheme
                         .titleSmall
@@ -593,6 +645,7 @@ class _QuickSendDevicesBar extends StatelessWidget {
                     online: isOnline(device),
                     isDark: isDark,
                     onTap: () => onTapDevice(device),
+                    onDropFiles: (files) => onDropToDevice(files, device),
                   ),
               ],
             ),
@@ -603,66 +656,96 @@ class _QuickSendDevicesBar extends StatelessWidget {
   }
 }
 
-class _QuickDeviceChip extends StatelessWidget {
+class _QuickDeviceChip extends StatefulWidget {
   const _QuickDeviceChip({
     required this.device,
     required this.online,
     required this.isDark,
     required this.onTap,
+    required this.onDropFiles,
   });
 
   final PairedDevice device;
   final bool online;
   final bool isDark;
   final VoidCallback onTap;
+  final Future<void> Function(List<dynamic> files) onDropFiles;
+
+  @override
+  State<_QuickDeviceChip> createState() => _QuickDeviceChipState();
+}
+
+class _QuickDeviceChipState extends State<_QuickDeviceChip> {
+  bool _dropHover = false;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: isDark ? AppTheme.surfaceAlt : AppTheme.lightSurfaceAlt,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
+    final borderColor = _dropHover
+        ? cs.primary
+        : (widget.online
+            ? AppTheme.success.withValues(alpha: 0.55)
+            : (widget.isDark ? AppTheme.border : AppTheme.lightBorder));
+
+    return DropTarget(
+      enable: PlatformInfo.isDesktopNative || PlatformInfo.isWeb,
+      onDragEntered: (_) => setState(() => _dropHover = true),
+      onDragExited: (_) => setState(() => _dropHover = false),
+      onDragDone: (details) async {
+        setState(() => _dropHover = false);
+        if (details.files.isNotEmpty) {
+          await widget.onDropFiles(details.files);
+        }
+      },
+      child: Material(
+        color: _dropHover
+            ? cs.primary.withValues(alpha: 0.16)
+            : (widget.isDark ? AppTheme.surfaceAlt : AppTheme.lightSurfaceAlt),
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: online
-                  ? AppTheme.success.withValues(alpha: 0.55)
-                  : (isDark ? AppTheme.border : AppTheme.lightBorder),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: widget.onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: borderColor,
+                width: _dropHover ? 2 : 1,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                deviceIconForName(device.name),
-                size: 18,
-                color: online ? cs.primary : Theme.of(context).hintColor,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  device.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  deviceIconForName(widget.device.name),
+                  size: 18,
+                  color: widget.online
+                      ? cs.primary
+                      : Theme.of(context).hintColor,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color:
-                      online ? AppTheme.success : Theme.of(context).hintColor,
-                  shape: BoxShape.circle,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    widget.device.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: widget.online
+                        ? AppTheme.success
+                        : Theme.of(context).hintColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
