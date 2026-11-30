@@ -1,5 +1,5 @@
 /* Луч — Service Worker для установки PWA и своевременного обновления веб-сборки. */
-const VERSION = 'luch-pwa-v0.1.2b';
+const VERSION = 'luch-pwa-v0.1.2c';
 const BASE = new URL('./', self.registration.scope).pathname;
 const SHELL = [
   BASE,

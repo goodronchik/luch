@@ -4,9 +4,9 @@
 /// - Regular fixes/releases: increment patch digit (`0.0.1`, `0.0.2`, `0.0.3`, ...) and increment `buildNumber`.
 /// - Big features/releases: increment minor digit (`0.1.0`, `0.2.0`, `0.3.0`, ...) and increment `buildNumber`.
 /// Keep `pubspec.yaml` (`<semver>+<buildNumber>`) and `CHANGELOG.md` in sync.
-const String luchAppVersion = '0.1.2b';
+const String luchAppVersion = '0.1.2c';
 const String luchSemver = '0.1.2';
-const int luchAppBuildNumber = 9;
+const int luchAppBuildNumber = 10;
 const String luchFullVersion = '$luchAppVersion+$luchAppBuildNumber';
 
 class LuchReleaseNote {
@@ -101,6 +101,14 @@ LuchPlatformDownload? luchDownloadForOsKey(String osKey) {
 }
 
 const List<LuchReleaseNote> luchReleaseHistory = [
+  LuchReleaseNote(
+    version: '0.1.2c',
+    buildNumber: 10,
+    date: '30.11.2026',
+    changes: [
+      'Исправлена ошибка подтверждения канала за 20 секунд при сопряжении macOS ↔ Android: устранена гонка `didOpenDataChannel` в `flutter_webrtc` и добавлена надёжная повторная отправка DTLS-HMAC рукопожатия (`hello` / `auth` / `auth-ok`).',
+    ],
+  ),
   LuchReleaseNote(
     version: '0.1.2b',
     buildNumber: 9,

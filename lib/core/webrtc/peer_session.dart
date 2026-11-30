@@ -94,6 +94,7 @@ class PeerSession {
   RTCDataChannel? _channel;
   PeerDataLink? _link;
   Timer? _authTimer;
+  Timer? _authRetryTimer;
   final List<RTCIceCandidate> _pendingCandidates = [];
   final List<dynamic> _earlySignals = [];
   final List<String> _earlyAuthTexts = [];
@@ -110,7 +111,6 @@ class PeerSession {
   String _localFp = '';
   String _remoteFp = '';
   bool _peerHelloReceived = false;
-  bool _authSent = false;
   bool _verified = false;
   bool _peerVerifiedUs = false;
   bool _handedOff = false;
@@ -279,7 +279,15 @@ class PeerSession {
   }
 
   Future<void> _onChannelOpen() async {
-    if (_disposed || _handedOff || _channelOpened || _link == null) return;
+    if (_disposed || _handedOff || _link == null) return;
+    if (_channelOpened) {
+      // Android's flutter_webrtc creates remote channels with state=Open before
+      // native state transitions; re-send auth frames when Open actually fires.
+      if (_fingerprintsReady) {
+        unawaited(_sendAuthProgress());
+      }
+      return;
+    }
     _channelOpened = true;
     final pc = _pc;
     if (pc == null) return;
@@ -305,15 +313,12 @@ class PeerSession {
       _fail(TimeoutException('Не удалось подтвердить канал за 20 секунд'));
     });
 
-    await _link!.sendText(
-      jsonEncode({
-        't': 'hello',
-        'v': luchProtocolVersion,
-        'device': deviceName,
-        'fp': _localFp,
-        'deviceId': deviceId,
-      }),
-    );
+    _authRetryTimer?.cancel();
+    _authRetryTimer = Timer.periodic(const Duration(milliseconds: 450), (_) {
+      unawaited(_sendAuthProgress());
+    });
+
+    await _sendAuthProgress();
 
     if (_earlyAuthTexts.isNotEmpty) {
       final buffered = List<String>.from(_earlyAuthTexts);
@@ -322,12 +327,39 @@ class PeerSession {
         _handleAuthText(msg);
       }
     }
+  }
 
-    await _maybeSendAuth();
+  Future<void> _sendAuthProgress() async {
+    if (_disposed || _handedOff || !_fingerprintsReady || _link == null) return;
+    if (!_peerVerifiedUs) {
+      await _safeSendJson({
+        't': 'hello',
+        'v': luchProtocolVersion,
+        'device': deviceName,
+        'fp': _localFp,
+        'deviceId': deviceId,
+      });
+    }
+    if (_peerHelloReceived && !_peerVerifiedUs) {
+      await _sendAuthTag();
+    }
+    if (_verified) {
+      await _safeSendJson({'t': 'auth-ok'});
+    }
+  }
+
+  Future<void> _safeSendJson(Map<String, dynamic> payload) async {
+    final link = _link;
+    if (_disposed || _handedOff || link == null) return;
+    try {
+      await link.sendText(jsonEncode(payload));
+    } catch (_) {
+      // DataChannel may still be transitioning on native side; retry timer handles it.
+    }
   }
 
   void _handleAuthText(String raw) {
-    if (_disposed) return;
+    if (_disposed || _handedOff) return;
     dynamic decoded;
     try {
       decoded = jsonDecode(raw);
@@ -351,10 +383,13 @@ class PeerSession {
         _peerName = dev.isEmpty ? 'Устройство' : dev;
         _peerDeviceId = decoded['deviceId'] as String? ?? '';
         _peerHelloReceived = true;
-        _maybeSendAuth();
+        unawaited(_sendAuthTag());
+        if (_verified) {
+          unawaited(_safeSendJson({'t': 'auth-ok'}));
+        }
       case 'auth':
         final tag = decoded['tag'] as String? ?? '';
-        _verifyPeerTag(tag);
+        unawaited(_verifyPeerTag(tag));
       case 'auth-ok':
         _peerVerifiedUs = true;
         _maybeHandOff();
@@ -363,32 +398,32 @@ class PeerSession {
     }
   }
 
-  Future<void> _maybeSendAuth() async {
-    if (_authSent || !_peerHelloReceived || _link == null || _disposed) return;
-    _authSent = true;
+  Future<void> _sendAuthTag() async {
+    if (!_peerHelloReceived || !_fingerprintsReady || _link == null || _disposed || _handedOff) {
+      return;
+    }
     final hostFp = isHost ? _localFp : _remoteFp;
     final joinFp = isHost ? _remoteFp : _localFp;
     try {
       final tag = LuchCrypto.channelAuthTag(secret, hostFp, joinFp);
-      await _link!.sendText(jsonEncode({'t': 'auth', 'tag': tag}));
+      await _safeSendJson({'t': 'auth', 'tag': tag});
     } catch (e) {
       _fail(e);
     }
   }
 
   Future<void> _verifyPeerTag(String tag) async {
-    if (_link == null || _disposed) return;
+    if (_link == null || _disposed || _handedOff || !_fingerprintsReady) return;
     final hostFp = isHost ? _localFp : _remoteFp;
     final joinFp = isHost ? _remoteFp : _localFp;
     final ok = LuchCrypto.verifyChannelAuthTag(secret, hostFp, joinFp, tag);
     if (!ok) {
-      await _link!
-          .sendText(jsonEncode({'t': 'auth-fail', 'reason': 'Тег не совпал'}));
+      await _safeSendJson({'t': 'auth-fail', 'reason': 'Тег не совпал'});
       _fail(StateError('Второе устройство не подтвердило секрет сопряжения'));
       return;
     }
     _verified = true;
-    await _link!.sendText(jsonEncode({'t': 'auth-ok'}));
+    await _safeSendJson({'t': 'auth-ok'});
     _maybeHandOff();
   }
 
@@ -397,6 +432,8 @@ class PeerSession {
     _handedOff = true;
     _authTimer?.cancel();
     _authTimer = null;
+    _authRetryTimer?.cancel();
+    _authRetryTimer = null;
     _link!.onOpen = null;
     onReady(_link!, _peerName, _peerDeviceId);
   }
@@ -405,6 +442,7 @@ class PeerSession {
     if (_disposed) return;
     _disposed = true;
     _authTimer?.cancel();
+    _authRetryTimer?.cancel();
     _closeResources();
     onError(error);
   }
@@ -413,6 +451,7 @@ class PeerSession {
     if (_disposed) return;
     _disposed = true;
     _authTimer?.cancel();
+    _authRetryTimer?.cancel();
     await _closeResources();
   }
 
